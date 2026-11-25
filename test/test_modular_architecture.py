@@ -15,6 +15,14 @@ class ModularArchitectureTests(unittest.TestCase):
         self.assertIs(agent, agent_runtime)
         self.assertIs(chat, chat_runtime)
 
+
+    def test_gui_widget_construction_and_worktree_views_are_modular(self):
+        from modules.ui.gui import ShaiGuiApp
+        from modules.ui.gui_worktree import WorktreePanel, WorktreeSidebarPanel
+        self.assertEqual(ShaiGuiApp._build_ui.__module__, "modules.ui.gui_builder")
+        self.assertEqual(WorktreePanel.__module__, "modules.ui.gui_worktree_window")
+        self.assertEqual(WorktreeSidebarPanel.__module__, "modules.ui.gui_worktree_sidebar")
+
     def test_command_aliases_preserve_arguments(self):
         from modules.commands.registry import normalize_command
         self.assertEqual(normalize_command("/switch"), "/model")

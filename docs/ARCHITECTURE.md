@@ -10,7 +10,7 @@ Shai is a Python command-line and programmatic assistant with two primary operat
 flowchart TD
     User[User] -->|Input| AgentCLI[modules/ui/agent_cli.py\nCoding Agent CLI]
     User -->|Input| ChatCLI[modules/ui/chat_runtime.py\nChat Mode CLI]
-    FutureGUI[Future GUI / Web UI] -.->|InteractionHandler| EngineFacade
+    DesktopGUI[modules/ui/gui.py\nTkinter Desktop GUI] -.->|InteractionHandler| EngineFacade
 
     AgentCLI --> EngineFacade[agent.py / modules/engine/agent_runtime.py\nEngine Facade & Composition Surface]
 
@@ -62,7 +62,8 @@ flowchart TD
 ## Architecture Summary
 
 - **Separated UI & Engine layers**: Terminal I/O, REPL loops, and ANSI rendering are isolated in `modules/ui/` (`agent_cli.py`, `chat_runtime.py`, `spinner.py`). The core execution logic lives in `modules/engine/`, enabling future graphical interfaces (GUIs, web frontends) to embed the engine via `modules.engine.interaction.InteractionHandler`.
-- **Two entry points**: `agent.py` (coding agent CLI) and `chat.py` (conversational chat CLI).
+- **Two CLI entry points plus desktop GUI**: `agent.py` (coding agent CLI), `chat.py` (conversational chat CLI), and `gui.py` / `gui.pyw` (Tkinter desktop GUI).
+- **Modular GUI**: `modules/ui/gui.py` owns application state and event handling; `gui_builder.py` constructs the main window; `gui_dialogs.py` owns dialogs; `gui_panels.py` owns the file explorer and tooltips; `gui_worktree_sidebar.py` and `gui_worktree_window.py` own the two Git worktree views; `gui_window_utils.py` contains shared window placement helpers.
 - **Shared modules** provide provider selection, conversation history, safeguards, logging, reasoning handlers, and context metering.
 - **Agent mode** adds mutating tools (editing, verification, Git, task management) with approval and bounded execution.
 - **Chat mode** provides conversation and read-only inspection without local project mutation or OS command execution.

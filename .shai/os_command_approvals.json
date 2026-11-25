@@ -1,0 +1,37 @@
+{
+  "approved_subcommands": {
+    "git": [
+      [
+        "add"
+      ],
+      [
+        "commit"
+      ],
+      [
+        "config"
+      ]
+    ]
+  },
+  "approved_commands": [
+    "python",
+    "git",
+    "copy",
+    "cmd",
+    "dir",
+    "move"
+  ],
+  "allowed_commands": [
+    "python",
+    "git",
+    "copy",
+    "cmd",
+    "dir",
+    "move",
+    "cat",
+    "rm",
+    "wc"
+  ],
+  "blocked_commands_remove": [
+    "cmd"
+  ]
+}

@@ -27,7 +27,7 @@ Commands:
   /push    - Push commits to remote
   /commit-push - Commit and push in one command
   /project - Switch project folder
-  /exec - Run a controlled, configured OS command 
+  /exec - Run a controlled, configured OS command
   /os-command - Alias for /exec
   /exit    - Exit Shai
 

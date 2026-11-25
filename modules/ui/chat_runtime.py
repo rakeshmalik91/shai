@@ -122,7 +122,9 @@ def load_api_timeout_seconds():
         return DEFAULT_API_TIMEOUT_SECONDS
     return value
 
+
 API_TIMEOUT_SECONDS = load_api_timeout_seconds()
+
 MAX_FILE_SIZE = 200_000
 
 
@@ -180,15 +182,10 @@ def request_json(url, key, provider, body=None):
     payload_bytes = len(data) if data is not None else 0
     if body is not None:
         log_api_payload(LOGGER, "API REQUEST", body)
-    LOGGER.debug("HTTP request start provider=%s method=%s payload_bytes=%d timeout=%ss",
-                 provider, request.get_method(), payload_bytes, API_TIMEOUT_SECONDS)
     started = time.monotonic()
     try:
         with urllib.request.urlopen(request, timeout=provider_timeout(provider, API_TIMEOUT_SECONDS)) as response:
             raw = response.read().decode("utf-8")
-            LOGGER.debug("HTTP response received provider=%s status=%s bytes=%d elapsed=%.3fs",
-                         provider, getattr(response, "status", "unknown"),
-                         len(raw), time.monotonic() - started)
             parsed_response = json.loads(raw)
             log_api_payload(LOGGER, "API RESPONSE", parsed_response)
             return parsed_response
@@ -200,10 +197,7 @@ def request_json(url, key, provider, body=None):
         detail = error.read().decode("utf-8", errors="replace")
         log_api_payload(LOGGER, "API ERROR RESPONSE", detail)
         if _INACTIVE_MODEL_ROUTE and is_model_unavailable_error(detail):
-            LOGGER.debug(
-                "Inactive model route unavailable; trying next route provider=%s status=%s",
-                provider, error.code,
-            )
+            pass
         else:
             LOGGER.warning("HTTP API error provider=%s status=%s body=%s",
                            provider, error.code, detail[:1000])
@@ -263,8 +257,6 @@ def api_request(history, provider, model, task_role="chat"):
         LOGGER.info("Chat model role=%s provider=%s model=%s routed=%s reason=%s",
                     task_role, selected_provider, selected_model,
                     route["routed"], route["reason"])
-        LOGGER.debug("Chat API request provider=%s model=%s history_messages=%d",
-                     selected_provider, selected_model, len(history))
         key = provider_api_key(selected_provider)
         supports_tools = get_provider_config(selected_provider)["format"] in ("openai", "anthropic")
 
@@ -435,7 +427,6 @@ def main():
                 continue
             history = history_for_new_provider(history)
             history_store.save(history, provider=provider, model=model)
-            LOGGER.debug("Provider switch retained history_messages=%d", len(history))
             print("\nSwitched to: {} / {}".format(provider, model))
             continue
         if user_text == "/help":
@@ -508,11 +499,6 @@ def main():
         context_status = format_context_status(
             estimated_prompt_tokens, context_limit
         )
-        LOGGER.debug(
-            "Chat context estimate provider=%s model=%s estimated_prompt_tokens=%d "
-            "context_limit=%s history_messages=%d",
-            effective_provider, effective_model, estimated_prompt_tokens, context_limit, len(history)
-        )
         print("\n[Shai] {}".format(context_status))
         spinner = Spinner("Shai is thinking | " + context_status)
         spinner.start()
@@ -526,8 +512,6 @@ def main():
             )
             display_reasoning_summary(provider, response)
             answer, tool_calls = response_text(response, provider)
-            LOGGER.debug("Chat response parsed answer_chars=%d tool_calls=%d",
-                         len(answer or ""), len(tool_calls))
         except Exception as error:
             LOGGER.exception("Chat turn failed provider=%s model=%s", provider, model)
             answer = None
@@ -611,8 +595,6 @@ def main():
                 )
                 display_reasoning_summary(provider, response)
                 answer, tool_calls = response_text(response, provider)
-                LOGGER.debug("Chat response parsed answer_chars=%d tool_calls=%d",
-                             len(answer or ""), len(tool_calls))
             except Exception as error:
                 LOGGER.exception("Chat turn failed provider=%s model=%s", provider, model)
                 answer = None

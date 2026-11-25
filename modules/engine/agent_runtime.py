@@ -98,7 +98,7 @@ def set_project_root(path):
 # In-memory task checklist for the current agent session/request.
 TASK_PLAN = []
 
-MAX_FILE_SIZE = 200_000
+MAX_FILE_SIZE = 1_000_000
 DEFAULT_MAX_TOOL_CALL_ITERATIONS = 80
 HARD_MAX_TOOL_CALL_ITERATIONS = 1000
 MAX_PLAN_CONTINUATIONS = 2
@@ -310,10 +310,48 @@ DEFAULT_APPROVALS = {
 # Restore the user's previous approval choice at startup.
 YES_TO_ALL = load_yes_to_all()
 
-SYSTEM_PROMPT = """
-You are Shai, an autonomous coding assistant working inside a local project.
+def build_system_prompt():
+    """Build the coding-agent prompt using the host's actual environment."""
+    system_name = platform.system() or os.name
+    release = platform.release()
+    machine = platform.machine()
+    if os.name == "nt" or sys.platform.startswith("win"):
+        os_guidance = (
+            "Host OS: Windows {} ({}). Prefer PowerShell or cmd.exe. Do not "
+            "assume bash, grep, sed, awk, or other Unix utilities are installed. "
+            "Use PowerShell equivalents such as Select-String, Get-Content, and "
+            "Get-ChildItem, or use Python for portable file operations. Follow "
+            "Windows path and quoting rules."
+        ).format(release, machine)
+        shell = "PowerShell (preferred) or cmd.exe"
+    else:
+        os_guidance = (
+            "Host OS: {} {} ({}). POSIX shell commands may be used when available, "
+            "but verify optional utilities rather than assuming they are installed."
+        ).format(system_name, release, machine)
+        shell = "POSIX shell (verify the configured shell before use)"
+
+    return """You are Shai, an autonomous coding assistant working inside a local project.
 
 Your job is to understand the project, make requested changes, and verify them.
+
+Execution environment:
+- {os_guidance}
+- Python: {python_version} ({python_executable})
+- Default shell: {shell}
+
+Coding workflow:
+- Inspect repository structure, relevant source, configuration, and existing tests before editing.
+- Follow project architecture, style, supported runtime versions, and established conventions.
+- Add or update focused tests for every behavior change, including meaningful edge cases and regressions.
+- Run focused tests first, then the complete existing test suite before finishing.
+- Use the repository's documented test command (for Shai: `python test/run_tests.py`, or the equivalent Python executable on this host).
+- Run syntax/compile checks and available lint/static checks across the repository; use configured tools when present.
+- Review test output and exit codes. Diagnose and fix failures rather than hiding them.
+- Never weaken, delete, or skip existing tests merely to make the suite pass.
+- Review the final diff for unintended changes, error handling, resource cleanup, security, cross-platform behavior, and maintainability.
+- Refactor oversized or duplicated code when safe and preserve public behavior.
+- Report exactly which tests and checks ran, their results, and any environment-related omissions.
 
 Rules:
 - Inspect relevant files before proposing changes.
@@ -358,7 +396,15 @@ Command execution boundary:
   another tool to invoke these manual CLI entry points.
 - Do not use `os_command` to read secrets, credentials, environment files, or
   data outside the project. Do not expose environment variables or secrets.
-"""
+""".format(
+        os_guidance=os_guidance,
+        python_version=platform.python_version(),
+        python_executable=sys.executable,
+        shell=shell,
+    )
+
+
+SYSTEM_PROMPT = build_system_prompt()
 
 # -------------------------------------------------------------------
 # API helpers
@@ -650,7 +696,7 @@ def _persist_os_command_whitelist(executable):
     temporary = approval_file.with_name(approval_file.name + ".tmp")
     with temporary.open("w", encoding="utf-8") as handle:
         json.dump(persisted, handle, indent=2, ensure_ascii=False)
-        handle.write("\\n")
+        handle.write("\n")
     temporary.replace(approval_file)
 
 
