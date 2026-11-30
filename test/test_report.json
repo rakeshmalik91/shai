@@ -1,12 +1,12 @@
 {
   "status": "passed",
-  "started_at": "2026-11-11T00:56:54.604428+00:00",
-  "finished_at": "2026-11-11T00:57:00.951548+00:00",
-  "duration_seconds": 6.35,
+  "started_at": "2026-11-30T11:27:57.239828+00:00",
+  "finished_at": "2026-11-30T11:28:07.971568+00:00",
+  "duration_seconds": 10.73,
   "python_version": "3.13.5",
   "unittest": {
     "success": true,
-    "tests_run": 272,
+    "tests_run": 402,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
@@ -260,6 +260,26 @@
         "status": "passed"
       },
       {
+        "test": "test_coding_workflow_requires_tests_regressions_and_lint (test.test_command_policy_prompt.CommandPolicyPromptTests.test_coding_workflow_requires_tests_regressions_and_lint)",
+        "status": "passed"
+      },
+      {
+        "test": "test_manual_exec_skips_routine_approval_and_passes_manual_mode (test.test_command_policy_prompt.CommandPolicyPromptTests.test_manual_exec_skips_routine_approval_and_passes_manual_mode)",
+        "status": "passed"
+      },
+      {
+        "test": "test_os_command_is_exposed_only_as_agent_tool (test.test_command_policy_prompt.CommandPolicyPromptTests.test_os_command_is_exposed_only_as_agent_tool)",
+        "status": "passed"
+      },
+      {
+        "test": "test_prompt_allows_model_os_command_with_configured_approval (test.test_command_policy_prompt.CommandPolicyPromptTests.test_prompt_allows_model_os_command_with_configured_approval)",
+        "status": "passed"
+      },
+      {
+        "test": "test_prompt_identifies_windows_and_avoids_unix_command_assumptions (test.test_command_policy_prompt.CommandPolicyPromptTests.test_prompt_identifies_windows_and_avoids_unix_command_assumptions)",
+        "status": "passed"
+      },
+      {
         "test": "test_anthropic_style_response_is_supported (test.test_commit_message_routing.CommitMessageRoutingTests.test_anthropic_style_response_is_supported)",
         "status": "passed"
       },
@@ -285,6 +305,14 @@
       },
       {
         "test": "test_approval_granted_hierarchy (test.test_configuration.ConfigTests.test_approval_granted_hierarchy)",
+        "status": "passed"
+      },
+      {
+        "test": "test_assets_approval_baseline_is_read_only_and_project_file_contains_only_deltas (test.test_configuration.ConfigTests.test_assets_approval_baseline_is_read_only_and_project_file_contains_only_deltas)",
+        "status": "passed"
+      },
+      {
+        "test": "test_legacy_full_project_snapshot_is_compacted_to_differences (test.test_configuration.ConfigTests.test_legacy_full_project_snapshot_is_compacted_to_differences)",
         "status": "passed"
       },
       {
@@ -336,11 +364,15 @@
         "status": "passed"
       },
       {
+        "test": "test_project_approval_overrides_legacy_asset_approval (test.test_configuration.ConfigTests.test_project_approval_overrides_legacy_asset_approval)",
+        "status": "passed"
+      },
+      {
         "test": "test_provider_selection_load_config_preserves_shai_config_overrides (test.test_configuration.ConfigTests.test_provider_selection_load_config_preserves_shai_config_overrides)",
         "status": "passed"
       },
       {
-        "test": "test_save_approval_settings_does_not_leak_split_configs_into_shai_config (test.test_configuration.ConfigTests.test_save_approval_settings_does_not_leak_split_configs_into_shai_config)",
+        "test": "test_save_approval_settings_uses_project_shai_directory (test.test_configuration.ConfigTests.test_save_approval_settings_uses_project_shai_directory)",
         "status": "passed"
       },
       {
@@ -384,7 +416,7 @@
         "status": "passed"
       },
       {
-        "test": "test_fallback_to_assets_context_window_config_for_known_models (test.test_context_meter.ContextMeterTests.test_fallback_to_assets_context_window_config_for_known_models)",
+        "test": "test_fallback_to_project_local_model_config_for_known_models (test.test_context_meter.ContextMeterTests.test_fallback_to_project_local_model_config_for_known_models)",
         "status": "passed"
       },
       {
@@ -420,6 +452,10 @@
         "status": "passed"
       },
       {
+        "test": "test_command_execution_inputs_are_in_prompt_history (test.test_conversation_history.ConversationHistoryTests.test_command_execution_inputs_are_in_prompt_history)",
+        "status": "passed"
+      },
+      {
         "test": "test_corrupt_history_file_recovers_to_empty (test.test_conversation_history.ConversationHistoryTests.test_corrupt_history_file_recovers_to_empty)",
         "status": "passed"
       },
@@ -441,6 +477,34 @@
       },
       {
         "test": "test_prompt_history_shared_and_deduplicated (test.test_conversation_history.ConversationHistoryTests.test_prompt_history_shared_and_deduplicated)",
+        "status": "passed"
+      },
+      {
+        "test": "test_selection_input_does_not_enter_readline_history (test.test_conversation_history.ConversationHistoryTests.test_selection_input_does_not_enter_readline_history)",
+        "status": "passed"
+      },
+      {
+        "test": "test_all_registered_provider_formats_are_supported (test.test_empty_response_retry.EmptyResponseRetryTests.test_all_registered_provider_formats_are_supported)",
+        "status": "passed"
+      },
+      {
+        "test": "test_anthropic_empty_then_tool_use_retries (test.test_empty_response_retry.EmptyResponseRetryTests.test_anthropic_empty_then_tool_use_retries)",
+        "status": "passed"
+      },
+      {
+        "test": "test_max_retries_is_respected (test.test_empty_response_retry.EmptyResponseRetryTests.test_max_retries_is_respected)",
+        "status": "passed"
+      },
+      {
+        "test": "test_nonempty_text_and_tool_calls_are_not_retried (test.test_empty_response_retry.EmptyResponseRetryTests.test_nonempty_text_and_tool_calls_are_not_retried)",
+        "status": "passed"
+      },
+      {
+        "test": "test_openai_compatible_empty_then_text_retries (test.test_empty_response_retry.EmptyResponseRetryTests.test_openai_compatible_empty_then_text_retries)",
+        "status": "passed"
+      },
+      {
+        "test": "test_retry_can_be_disabled (test.test_empty_response_retry.EmptyResponseRetryTests.test_retry_can_be_disabled)",
         "status": "passed"
       },
       {
@@ -496,6 +560,150 @@
         "status": "passed"
       },
       {
+        "test": "test_format_tool_label_for_ui_formats_json_params (test.test_gui.GuiHelpersTests.test_format_tool_label_for_ui_formats_json_params)",
+        "status": "passed"
+      },
+      {
+        "test": "test_gui_interaction_handler_confirm_action_and_all (test.test_gui.GuiHelpersTests.test_gui_interaction_handler_confirm_action_and_all)",
+        "status": "passed"
+      },
+      {
+        "test": "test_gui_interaction_handler_os_command_permission (test.test_gui.GuiHelpersTests.test_gui_interaction_handler_os_command_permission)",
+        "status": "passed"
+      },
+      {
+        "test": "test_gui_launchers_compile (test.test_gui.GuiHelpersTests.test_gui_launchers_compile)",
+        "status": "passed"
+      },
+      {
+        "test": "test_parse_ansi_segments_extracts_posix_colors_and_bold (test.test_gui.GuiHelpersTests.test_parse_ansi_segments_extracts_posix_colors_and_bold)",
+        "status": "passed"
+      },
+      {
+        "test": "test_parse_markdown_inline_formats_bold_italic_code_and_links (test.test_gui.GuiHelpersTests.test_parse_markdown_inline_formats_bold_italic_code_and_links)",
+        "status": "passed"
+      },
+      {
+        "test": "test_queue_text_stream_captures_and_reports_non_tty (test.test_gui.GuiHelpersTests.test_queue_text_stream_captures_and_reports_non_tty)",
+        "status": "passed"
+      },
+      {
+        "test": "test_queue_text_stream_routes_carriage_return_spinner_to_progress (test.test_gui.GuiHelpersTests.test_queue_text_stream_routes_carriage_return_spinner_to_progress)",
+        "status": "passed"
+      },
+      {
+        "test": "test_split_markdown_code_blocks (test.test_gui.GuiHelpersTests.test_split_markdown_code_blocks)",
+        "status": "passed"
+      },
+      {
+        "test": "test_split_markdown_tables_extracts_headers_and_rows (test.test_gui.GuiHelpersTests.test_split_markdown_tables_extracts_headers_and_rows)",
+        "status": "passed"
+      },
+      {
+        "test": "test_strip_ansi_removes_escape_sequences (test.test_gui.GuiHelpersTests.test_strip_ansi_removes_escape_sequences)",
+        "status": "passed"
+      },
+      {
+        "test": "test_token_env_specs_and_apply_token_env_vars (test.test_gui.GuiHelpersTests.test_token_env_specs_and_apply_token_env_vars)",
+        "status": "passed"
+      },
+      {
+        "test": "test_token_store_save_and_load_into_env (test.test_gui.GuiHelpersTests.test_token_store_save_and_load_into_env)",
+        "status": "passed"
+      },
+      {
+        "test": "test_disabling_listening_stops_both_listener_types (test.test_gui.GuiRegressionTests.test_disabling_listening_stops_both_listener_types)",
+        "status": "passed"
+      },
+      {
+        "test": "test_sound_cues_use_memory_playback_without_async_flag (test.test_gui.GuiRegressionTests.test_sound_cues_use_memory_playback_without_async_flag)",
+        "status": "passed"
+      },
+      {
+        "test": "test_start_speech_listening_respects_disable_setting (test.test_gui.GuiRegressionTests.test_start_speech_listening_respects_disable_setting)",
+        "status": "passed"
+      },
+      {
+        "test": "test_worktree_action_columns_invoke_stage_discard_and_unstage (test.test_gui.GuiRegressionTests.test_worktree_action_columns_invoke_stage_discard_and_unstage)",
+        "status": "passed"
+      },
+      {
+        "test": "test_worktree_status_populates_action_cells (test.test_gui.GuiRegressionTests.test_worktree_status_populates_action_cells)",
+        "status": "passed"
+      },
+      {
+        "test": "test_app_icon_and_tray_menu_constants (test.test_gui.ShaiGuiAppTests.test_app_icon_and_tray_menu_constants)",
+        "status": "passed"
+      },
+      {
+        "test": "test_bubble_resize_and_wraplength (test.test_gui.ShaiGuiAppTests.test_bubble_resize_and_wraplength)",
+        "status": "passed"
+      },
+      {
+        "test": "test_close_and_minimize_hide_to_tray_when_tray_active (test.test_gui.ShaiGuiAppTests.test_close_and_minimize_hide_to_tray_when_tray_active)",
+        "status": "passed"
+      },
+      {
+        "test": "test_file_explorer_auto_refresh_timer (test.test_gui.ShaiGuiAppTests.test_file_explorer_auto_refresh_timer)",
+        "status": "passed"
+      },
+      {
+        "test": "test_manual_message_while_busy_is_queued_and_sent_on_done (test.test_gui.ShaiGuiAppTests.test_manual_message_while_busy_is_queued_and_sent_on_done)",
+        "status": "passed"
+      },
+      {
+        "test": "test_mic_button_single_use_and_continuous_listening (test.test_gui.ShaiGuiAppTests.test_mic_button_single_use_and_continuous_listening)",
+        "status": "passed"
+      },
+      {
+        "test": "test_mode_switching_and_ask_vs_agent_turns (test.test_gui.ShaiGuiAppTests.test_mode_switching_and_ask_vs_agent_turns)",
+        "status": "passed"
+      },
+      {
+        "test": "test_remembers_window_open_vs_tray_hidden_state (test.test_gui.ShaiGuiAppTests.test_remembers_window_open_vs_tray_hidden_state)",
+        "status": "passed"
+      },
+      {
+        "test": "test_restart_app_relaunches_and_closes (test.test_gui.ShaiGuiAppTests.test_restart_app_relaunches_and_closes)",
+        "status": "passed"
+      },
+      {
+        "test": "test_restores_listening_state_from_last_launch (test.test_gui.ShaiGuiAppTests.test_restores_listening_state_from_last_launch)",
+        "status": "passed"
+      },
+      {
+        "test": "test_restores_old_messages_and_uses_persisted_input_history (test.test_gui.ShaiGuiAppTests.test_restores_old_messages_and_uses_persisted_input_history)",
+        "status": "passed"
+      },
+      {
+        "test": "test_send_button_not_trimmed_on_narrow_window (test.test_gui.ShaiGuiAppTests.test_send_button_not_trimmed_on_narrow_window)",
+        "status": "passed"
+      },
+      {
+        "test": "test_settings_dialog_is_centered (test.test_gui.ShaiGuiAppTests.test_settings_dialog_is_centered)",
+        "status": "passed"
+      },
+      {
+        "test": "test_speech_module_script_parsing_and_session (test.test_gui.ShaiGuiAppTests.test_speech_module_script_parsing_and_session)",
+        "status": "passed"
+      },
+      {
+        "test": "test_tooltip_flips_above_widget_near_bottom_work_area (test.test_gui.ShaiGuiAppTests.test_tooltip_flips_above_widget_near_bottom_work_area)",
+        "status": "passed"
+      },
+      {
+        "test": "test_window_geometry_minimum_width_with_sidebar (test.test_gui.ShaiGuiAppTests.test_window_geometry_minimum_width_with_sidebar)",
+        "status": "passed"
+      },
+      {
+        "test": "test_worktree_sidebar_auto_refresh_timer (test.test_gui.ShaiGuiAppTests.test_worktree_sidebar_auto_refresh_timer)",
+        "status": "passed"
+      },
+      {
+        "test": "test_worktree_sidebar_commit_push_buttons (test.test_gui.ShaiGuiAppTests.test_worktree_sidebar_commit_push_buttons)",
+        "status": "passed"
+      },
+      {
         "test": "test_custom_handler_intercepts_confirm_action (test.test_interaction.InteractionHandlerTests.test_custom_handler_intercepts_confirm_action)",
         "status": "passed"
       },
@@ -505,6 +713,22 @@
       },
       {
         "test": "test_custom_handler_intercepts_risky_approval (test.test_interaction.InteractionHandlerTests.test_custom_handler_intercepts_risky_approval)",
+        "status": "passed"
+      },
+      {
+        "test": "test_os_command_permission_menu_rejects_subcommand_when_unavailable (test.test_interaction.InteractionHandlerTests.test_os_command_permission_menu_rejects_subcommand_when_unavailable)",
+        "status": "passed"
+      },
+      {
+        "test": "test_os_command_permission_menu_returns_selected_scope (test.test_interaction.InteractionHandlerTests.test_os_command_permission_menu_returns_selected_scope)",
+        "status": "passed"
+      },
+      {
+        "test": "test_os_command_permission_menu_shows_actual_permission_targets (test.test_interaction.InteractionHandlerTests.test_os_command_permission_menu_shows_actual_permission_targets)",
+        "status": "passed"
+      },
+      {
+        "test": "test_os_command_permission_menu_shows_actual_subcommand_target (test.test_interaction.InteractionHandlerTests.test_os_command_permission_menu_shows_actual_subcommand_target)",
         "status": "passed"
       },
       {
@@ -600,7 +824,55 @@
         "status": "passed"
       },
       {
+        "test": "test_prepend_handler_recreates_deleted_log_file (test.test_logging_config.LoggingConfigTests.test_prepend_handler_recreates_deleted_log_file)",
+        "status": "passed"
+      },
+      {
         "test": "test_retention_keeps_only_last_n_run_logs (test.test_logging_config.LoggingConfigTests.test_retention_keeps_only_last_n_run_logs)",
+        "status": "passed"
+      },
+      {
+        "test": "test_content_types_are_deduplicated_and_invalid_values_removed (test.test_model_config.ModelConfigTests.test_content_types_are_deduplicated_and_invalid_values_removed)",
+        "status": "passed"
+      },
+      {
+        "test": "test_invalid_limits_and_boolean_limits_are_rejected (test.test_model_config.ModelConfigTests.test_invalid_limits_and_boolean_limits_are_rejected)",
+        "status": "passed"
+      },
+      {
+        "test": "test_legacy_context_config_migrates_models_and_overrides (test.test_model_config.ModelConfigTests.test_legacy_context_config_migrates_models_and_overrides)",
+        "status": "passed"
+      },
+      {
+        "test": "test_legacy_file_is_migrated_when_new_file_is_missing (test.test_model_config.ModelConfigTests.test_legacy_file_is_migrated_when_new_file_is_missing)",
+        "status": "passed"
+      },
+      {
+        "test": "test_model_and_override_entries_are_sorted_when_saved (test.test_model_config.ModelConfigTests.test_model_and_override_entries_are_sorted_when_saved)",
+        "status": "passed"
+      },
+      {
+        "test": "test_model_values_override_defaults_and_user_overrides_win (test.test_model_config.ModelConfigTests.test_model_values_override_defaults_and_user_overrides_win)",
+        "status": "passed"
+      },
+      {
+        "test": "test_new_config_has_broad_defaults_and_sections (test.test_model_config.ModelConfigTests.test_new_config_has_broad_defaults_and_sections)",
+        "status": "passed"
+      },
+      {
+        "test": "test_provider_update_does_not_overwrite_user_override (test.test_model_config.ModelConfigTests.test_provider_update_does_not_overwrite_user_override)",
+        "status": "passed"
+      },
+      {
+        "test": "test_round_trip_preserves_additional_attributes (test.test_model_config.ModelConfigTests.test_round_trip_preserves_additional_attributes)",
+        "status": "passed"
+      },
+      {
+        "test": "test_unknown_attributes_are_preserved_for_future_extensions (test.test_model_config.ModelConfigTests.test_unknown_attributes_are_preserved_for_future_extensions)",
+        "status": "passed"
+      },
+      {
+        "test": "test_active_model_unavailability_is_not_suppressed (test.test_model_routing.ModelRoutingTests.test_active_model_unavailability_is_not_suppressed)",
         "status": "passed"
       },
       {
@@ -616,11 +888,19 @@
         "status": "passed"
       },
       {
-        "test": "test_clear_availability_cache_forces_rediscovery (test.test_model_routing.ModelRoutingTests.test_clear_availability_cache_forces_rediscovery)",
+        "test": "test_clear_availability_cache_is_backward_compatible_noop (test.test_model_routing.ModelRoutingTests.test_clear_availability_cache_is_backward_compatible_noop)",
         "status": "passed"
       },
       {
-        "test": "test_discovery_is_cached_per_project_and_provider (test.test_model_routing.ModelRoutingTests.test_discovery_is_cached_per_project_and_provider)",
+        "test": "test_default_provider_model_loads_from_assets_and_project_override (test.test_model_routing.ModelRoutingTests.test_default_provider_model_loads_from_assets_and_project_override)",
+        "status": "passed"
+      },
+      {
+        "test": "test_discontinued_inactive_route_is_silently_skipped (test.test_model_routing.ModelRoutingTests.test_discontinued_inactive_route_is_silently_skipped)",
+        "status": "passed"
+      },
+      {
+        "test": "test_incomplete_project_default_does_not_mix_with_shared_default (test.test_model_routing.ModelRoutingTests.test_incomplete_project_default_does_not_mix_with_shared_default)",
         "status": "passed"
       },
       {
@@ -632,7 +912,11 @@
         "status": "passed"
       },
       {
-        "test": "test_priority_and_availability_choose_first_available_candidate (test.test_model_routing.ModelRoutingTests.test_priority_and_availability_choose_first_available_candidate)",
+        "test": "test_non_model_errors_do_not_trigger_route_fallback (test.test_model_routing.ModelRoutingTests.test_non_model_errors_do_not_trigger_route_fallback)",
+        "status": "passed"
+      },
+      {
+        "test": "test_priority_route_does_not_probe_model_catalogue (test.test_model_routing.ModelRoutingTests.test_priority_route_does_not_probe_model_catalogue)",
         "status": "passed"
       },
       {
@@ -644,11 +928,51 @@
         "status": "passed"
       },
       {
-        "test": "test_unavailable_or_invalid_candidate_uses_default (test.test_model_routing.ModelRoutingTests.test_unavailable_or_invalid_candidate_uses_default)",
+        "test": "test_routes_include_active_default_after_inactive_candidates (test.test_model_routing.ModelRoutingTests.test_routes_include_active_default_after_inactive_candidates)",
+        "status": "passed"
+      },
+      {
+        "test": "test_saving_default_preserves_existing_task_routes (test.test_model_routing.ModelRoutingTests.test_saving_default_preserves_existing_task_routes)",
+        "status": "passed"
+      },
+      {
+        "test": "test_unknown_provider_is_skipped_but_configured_model_is_trusted (test.test_model_routing.ModelRoutingTests.test_unknown_provider_is_skipped_but_configured_model_is_trusted)",
         "status": "passed"
       },
       {
         "test": "test_unknown_role_uses_default (test.test_model_routing.ModelRoutingTests.test_unknown_role_uses_default)",
+        "status": "passed"
+      },
+      {
+        "test": "test_detail_lookup_failure_is_non_blocking_and_does_not_create_empty_entry (test.test_model_selection_regressions.ModelSelectionRegressionTests.test_detail_lookup_failure_is_non_blocking_and_does_not_create_empty_entry)",
+        "status": "passed"
+      },
+      {
+        "test": "test_gemini_detail_uses_query_auth_once_and_extracts_limits (test.test_model_selection_regressions.ModelSelectionRegressionTests.test_gemini_detail_uses_query_auth_once_and_extracts_limits)",
+        "status": "passed"
+      },
+      {
+        "test": "test_kilo_metadata_maps_modality_string_and_supported_parameters (test.test_model_selection_regressions.ModelSelectionRegressionTests.test_kilo_metadata_maps_modality_string_and_supported_parameters)",
+        "status": "passed"
+      },
+      {
+        "test": "test_metadata_update_preserves_existing_attributes_and_user_overrides (test.test_model_selection_regressions.ModelSelectionRegressionTests.test_metadata_update_preserves_existing_attributes_and_user_overrides)",
+        "status": "passed"
+      },
+      {
+        "test": "test_provider_config_and_model_config_are_merged_without_mutating_source (test.test_model_selection_regressions.ModelSelectionRegressionTests.test_provider_config_and_model_config_are_merged_without_mutating_source)",
+        "status": "passed"
+      },
+      {
+        "test": "test_selected_detail_encodes_model_path_and_does_not_fetch_catalogue (test.test_model_selection_regressions.ModelSelectionRegressionTests.test_selected_detail_encodes_model_path_and_does_not_fetch_catalogue)",
+        "status": "passed"
+      },
+      {
+        "test": "test_selected_detail_fetch_uses_only_selected_model_and_timeout (test.test_model_selection_regressions.ModelSelectionRegressionTests.test_selected_detail_fetch_uses_only_selected_model_and_timeout)",
+        "status": "passed"
+      },
+      {
+        "test": "test_selected_model_is_saved_even_when_detail_lookup_returns_nothing (test.test_model_selection_regressions.ModelSelectionRegressionTests.test_selected_model_is_saved_even_when_detail_lookup_returns_nothing)",
         "status": "passed"
       },
       {
@@ -657,6 +981,10 @@
       },
       {
         "test": "test_command_help_is_externalized (test.test_modular_architecture.ModularArchitectureTests.test_command_help_is_externalized)",
+        "status": "passed"
+      },
+      {
+        "test": "test_gui_widget_construction_and_worktree_views_are_modular (test.test_modular_architecture.ModularArchitectureTests.test_gui_widget_construction_and_worktree_views_are_modular)",
         "status": "passed"
       },
       {
@@ -676,7 +1004,27 @@
         "status": "passed"
       },
       {
+        "test": "test_allow_blocked_invocation_once_does_not_change_config (test.test_os_command.OSCommandTests.test_allow_blocked_invocation_once_does_not_change_config)",
+        "status": "passed"
+      },
+      {
         "test": "test_approval_preview_contains_complete_command (test.test_os_command.OSCommandTests.test_approval_preview_contains_complete_command)",
+        "status": "passed"
+      },
+      {
+        "test": "test_blocked_command_allows_only_exact_informational_exception (test.test_os_command.OSCommandTests.test_blocked_command_allows_only_exact_informational_exception)",
+        "status": "passed"
+      },
+      {
+        "test": "test_blocked_command_exception_does_not_allow_extra_arguments (test.test_os_command.OSCommandTests.test_blocked_command_exception_does_not_allow_extra_arguments)",
+        "status": "passed"
+      },
+      {
+        "test": "test_blocked_command_without_exception_requires_interactive_permission (test.test_os_command.OSCommandTests.test_blocked_command_without_exception_requires_interactive_permission)",
+        "status": "passed"
+      },
+      {
+        "test": "test_blocked_rules_are_configured_as_strings (test.test_os_command.OSCommandTests.test_blocked_rules_are_configured_as_strings)",
         "status": "passed"
       },
       {
@@ -688,7 +1036,27 @@
         "status": "passed"
       },
       {
+        "test": "test_configured_readonly_git_subcommands_skip_approval (test.test_os_command.OSCommandTests.test_configured_readonly_git_subcommands_skip_approval)",
+        "status": "passed"
+      },
+      {
+        "test": "test_destructive_git_subcommands_are_blocked_but_read_only_commands_work (test.test_os_command.OSCommandTests.test_destructive_git_subcommands_are_blocked_but_read_only_commands_work)",
+        "status": "passed"
+      },
+      {
         "test": "test_explicitly_blocked_command_cannot_be_whitelisted (test.test_os_command.OSCommandTests.test_explicitly_blocked_command_cannot_be_whitelisted)",
+        "status": "passed"
+      },
+      {
+        "test": "test_git_read_rule_with_output_or_external_diff_option_requires_approval (test.test_os_command.OSCommandTests.test_git_read_rule_with_output_or_external_diff_option_requires_approval)",
+        "status": "passed"
+      },
+      {
+        "test": "test_git_receives_project_scoped_safe_directory_config (test.test_os_command.OSCommandTests.test_git_receives_project_scoped_safe_directory_config)",
+        "status": "passed"
+      },
+      {
+        "test": "test_git_status_accepts_project_scoped_protected_safe_directory (test.test_os_command.OSCommandTests.test_git_status_accepts_project_scoped_protected_safe_directory)",
         "status": "passed"
       },
       {
@@ -696,7 +1064,31 @@
         "status": "passed"
       },
       {
+        "test": "test_manual_cli_bypasses_allowlist_and_blocklist (test.test_os_command.OSCommandTests.test_manual_cli_bypasses_allowlist_and_blocklist)",
+        "status": "passed"
+      },
+      {
+        "test": "test_manual_cli_works_when_os_command_policy_is_disabled (test.test_os_command.OSCommandTests.test_manual_cli_works_when_os_command_policy_is_disabled)",
+        "status": "passed"
+      },
+      {
+        "test": "test_model_command_requires_approval_when_not_unrestricted (test.test_os_command.OSCommandTests.test_model_command_requires_approval_when_not_unrestricted)",
+        "status": "passed"
+      },
+      {
+        "test": "test_nested_platform_policy_and_unrestricted_readonly_command (test.test_os_command.OSCommandTests.test_nested_platform_policy_and_unrestricted_readonly_command)",
+        "status": "passed"
+      },
+      {
+        "test": "test_non_git_commands_do_not_receive_git_configuration (test.test_os_command.OSCommandTests.test_non_git_commands_do_not_receive_git_configuration)",
+        "status": "passed"
+      },
+      {
         "test": "test_parse_command_line (test.test_os_command.OSCommandTests.test_parse_command_line)",
+        "status": "passed"
+      },
+      {
+        "test": "test_readonly_git_rule_does_not_bypass_blocked_rule (test.test_os_command.OSCommandTests.test_readonly_git_rule_does_not_bypass_blocked_rule)",
         "status": "passed"
       },
       {
@@ -709,6 +1101,34 @@
       },
       {
         "test": "test_unconfigured_command_requests_whitelisting (test.test_os_command.OSCommandTests.test_unconfigured_command_requests_whitelisting)",
+        "status": "passed"
+      },
+      {
+        "test": "test_unlisted_git_subcommand_still_requires_approval (test.test_os_command.OSCommandTests.test_unlisted_git_subcommand_still_requires_approval)",
+        "status": "passed"
+      },
+      {
+        "test": "test_unrestricted_command_does_not_bypass_blocked_rule (test.test_os_command.OSCommandTests.test_unrestricted_command_does_not_bypass_blocked_rule)",
+        "status": "passed"
+      },
+      {
+        "test": "test_unrestricted_command_skips_routine_approval (test.test_os_command.OSCommandTests.test_unrestricted_command_skips_routine_approval)",
+        "status": "passed"
+      },
+      {
+        "test": "test_failure_displays_streams_and_exit_code_without_json (test.test_os_command_display.OSCommandDisplayTests.test_failure_displays_streams_and_exit_code_without_json)",
+        "status": "passed"
+      },
+      {
+        "test": "test_policy_error_is_readable (test.test_os_command_display.OSCommandDisplayTests.test_policy_error_is_readable)",
+        "status": "passed"
+      },
+      {
+        "test": "test_success_displays_only_terminal_stdout (test.test_os_command_display.OSCommandDisplayTests.test_success_displays_only_terminal_stdout)",
+        "status": "passed"
+      },
+      {
+        "test": "test_success_with_no_output_is_clear (test.test_os_command_display.OSCommandDisplayTests.test_success_with_no_output_is_clear)",
         "status": "passed"
       },
       {
@@ -912,6 +1332,98 @@
         "status": "passed"
       },
       {
+        "test": "test_approval_and_project_access_files_are_scoped_to_selected_project (test.test_project_paths.ActiveProjectStatePathTests.test_approval_and_project_access_files_are_scoped_to_selected_project)",
+        "status": "passed"
+      },
+      {
+        "test": "test_logging_defaults_to_selected_project (test.test_project_paths.ActiveProjectStatePathTests.test_logging_defaults_to_selected_project)",
+        "status": "passed"
+      },
+      {
+        "test": "test_model_metadata_defaults_to_selected_project (test.test_project_paths.ActiveProjectStatePathTests.test_model_metadata_defaults_to_selected_project)",
+        "status": "passed"
+      },
+      {
+        "test": "test_project_switch_updates_task_state_path_and_active_root (test.test_project_paths.ActiveProjectStatePathTests.test_project_switch_updates_task_state_path_and_active_root)",
+        "status": "passed"
+      },
+      {
+        "test": "test_provider_selection_and_migration_use_selected_project (test.test_project_paths.ActiveProjectStatePathTests.test_provider_selection_and_migration_use_selected_project)",
+        "status": "passed"
+      },
+      {
+        "test": "test_startup_resolver_uses_explicit_project_directory (test.test_project_paths.ActiveProjectStatePathTests.test_startup_resolver_uses_explicit_project_directory)",
+        "status": "passed"
+      },
+      {
+        "test": "test_ignore_file_ignores_only_managed_runtime_artifacts (test.test_project_state.ProjectStateTests.test_ignore_file_ignores_only_managed_runtime_artifacts)",
+        "status": "passed"
+      },
+      {
+        "test": "test_ignore_file_preserves_user_rules_and_is_idempotent (test.test_project_state.ProjectStateTests.test_ignore_file_preserves_user_rules_and_is_idempotent)",
+        "status": "passed"
+      },
+      {
+        "test": "test_legacy_selection_migrates_into_existing_routing_file_and_is_removed (test.test_project_state.ProjectStateTests.test_legacy_selection_migrates_into_existing_routing_file_and_is_removed)",
+        "status": "passed"
+      },
+      {
+        "test": "test_provider_and_model_state_migrates_out_of_assets (test.test_project_state.ProjectStateTests.test_provider_and_model_state_migrates_out_of_assets)",
+        "status": "passed"
+      },
+      {
+        "test": "test_all_handlers_are_total_for_invalid_payloads (test.test_provider_handlers.ProviderHandlerTests.test_all_handlers_are_total_for_invalid_payloads)",
+        "status": "passed"
+      },
+      {
+        "test": "test_anthropic_catalogue_and_limits (test.test_provider_handlers.ProviderHandlerTests.test_anthropic_catalogue_and_limits)",
+        "status": "passed"
+      },
+      {
+        "test": "test_gemini_populates_all_fields_available_in_model_resource (test.test_provider_handlers.ProviderHandlerTests.test_gemini_populates_all_fields_available_in_model_resource)",
+        "status": "passed"
+      },
+      {
+        "test": "test_gemini_safe_defaults_when_optional_fields_missing (test.test_provider_handlers.ProviderHandlerTests.test_gemini_safe_defaults_when_optional_fields_missing)",
+        "status": "passed"
+      },
+      {
+        "test": "test_kilo_and_kilo_free_share_gateway_metadata_parser (test.test_provider_handlers.ProviderHandlerTests.test_kilo_and_kilo_free_share_gateway_metadata_parser)",
+        "status": "passed"
+      },
+      {
+        "test": "test_ollama_model_name_fallback_and_invalid_entries (test.test_provider_handlers.ProviderHandlerTests.test_ollama_model_name_fallback_and_invalid_entries)",
+        "status": "passed"
+      },
+      {
+        "test": "test_openai_catalogue_and_metadata (test.test_provider_handlers.ProviderHandlerTests.test_openai_catalogue_and_metadata)",
+        "status": "passed"
+      },
+      {
+        "test": "test_openrouter_metadata_and_malformed_nested_fields (test.test_provider_handlers.ProviderHandlerTests.test_openrouter_metadata_and_malformed_nested_fields)",
+        "status": "passed"
+      },
+      {
+        "test": "test_provider_discovery_integration_uses_correct_response_shapes (test.test_provider_handlers.ProviderHandlerTests.test_provider_discovery_integration_uses_correct_response_shapes)",
+        "status": "passed"
+      },
+      {
+        "test": "test_registry_covers_every_configured_provider (test.test_provider_handlers.ProviderHandlerTests.test_registry_covers_every_configured_provider)",
+        "status": "passed"
+      },
+      {
+        "test": "test_selected_detail_metadata_is_persisted_for_each_remote_provider (test.test_provider_handlers.ProviderHandlerTests.test_selected_detail_metadata_is_persisted_for_each_remote_provider)",
+        "status": "passed"
+      },
+      {
+        "test": "test_auto_select_saved_model_skips_live_model_discovery (test.test_provider_selection.ProviderSelectionTests.test_auto_select_saved_model_skips_live_model_discovery)",
+        "status": "passed"
+      },
+      {
+        "test": "test_interactive_selection_persists_only_selected_kilo_model_metadata (test.test_provider_selection.ProviderSelectionTests.test_interactive_selection_persists_only_selected_kilo_model_metadata)",
+        "status": "passed"
+      },
+      {
         "test": "test_kilo_free_only_returns_free_models (test.test_provider_selection.ProviderSelectionTests.test_kilo_free_only_returns_free_models)",
         "status": "passed"
       },
@@ -920,7 +1432,11 @@
         "status": "passed"
       },
       {
-        "test": "test_model_context_window_metadata_is_captured_and_saved (test.test_provider_selection.ProviderSelectionTests.test_model_context_window_metadata_is_captured_and_saved)",
+        "test": "test_kilo_missing_selected_catalogue_record_is_non_blocking (test.test_provider_selection.ProviderSelectionTests.test_kilo_missing_selected_catalogue_record_is_non_blocking)",
+        "status": "passed"
+      },
+      {
+        "test": "test_model_catalogue_fetches_ids_without_saving_metadata (test.test_provider_selection.ProviderSelectionTests.test_model_catalogue_fetches_ids_without_saving_metadata)",
         "status": "passed"
       },
       {
@@ -945,6 +1461,10 @@
       },
       {
         "test": "test_saved_model_context_override_is_preserved_and_preferred (test.test_provider_selection.ProviderSelectionTests.test_saved_model_context_override_is_preserved_and_preferred)",
+        "status": "passed"
+      },
+      {
+        "test": "test_selection_is_saved_before_model_detail_lookup (test.test_provider_selection.ProviderSelectionTests.test_selection_is_saved_before_model_detail_lookup)",
         "status": "passed"
       },
       {
@@ -1108,6 +1628,10 @@
     "junit_xml": "test/test_report_pytest.xml"
   },
   "compile": {
+    "success": true,
+    "returncode": 0
+  },
+  "lint": {
     "success": true,
     "returncode": 0
   },

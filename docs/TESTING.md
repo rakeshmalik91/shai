@@ -26,3 +26,8 @@ Reports are written to `test/` and overwritten on each run:
 
 The runner uses only the Python standard library. Pytest is an optional
 additional test pass.
+
+
+## Repository-wide lint
+
+Run `python run_lint.py` to lint Python sources across the repository. Install `requirements-dev.txt` to enable Ruff (`ruff check`); otherwise the command runs the dependency-free syntax, whitespace, indentation, and duplicate top-level declaration checks. The complete `python test/run_tests.py` workflow also runs this lint step and records its result in the generated reports.

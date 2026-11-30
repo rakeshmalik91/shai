@@ -8,6 +8,7 @@ import datetime as dt
 import io
 import json
 import os
+import py_compile
 from pathlib import Path
 import subprocess
 import sys
@@ -95,17 +96,33 @@ def run_optional_pytest():
 
 
 def run_compile_check():
-    command = [
-        sys.executable, "-m", "compileall", "-q",
-        "agent.py", "chat.py", "modules", "test",
-    ]
+    command = [sys.executable, "-m", "compileall", "-q", "."]
+    proc = subprocess.run(
+        command, cwd=ROOT, text=True, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    if proc.returncode == 0:
+        try:
+            py_compile.compile(str(ROOT / "gui.pyw"), doraise=True)
+        except py_compile.PyCompileError as exc:
+            return {"success": False, "output": str(exc), "returncode": 1}
+    return {
+        "success": proc.returncode == 0,
+        "output": proc.stdout or ("Compilation passed for all Python sources and gui.pyw.\n" if proc.returncode == 0 else ""),
+        "returncode": proc.returncode,
+    }
+
+
+
+def run_lint_check():
+    command = [sys.executable, "run_lint.py"]
     proc = subprocess.run(
         command, cwd=ROOT, text=True, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
     return {
         "success": proc.returncode == 0,
-        "output": proc.stdout or ("Compilation passed.\n" if proc.returncode == 0 else ""),
+        "output": proc.stdout,
         "returncode": proc.returncode,
     }
 
@@ -118,26 +135,32 @@ def main():
     print(f"Started: {started.isoformat()}")
     print(f"Python: {sys.version.split()[0]}")
 
-    print("\n[1/3] unittest discovery...")
+    print("\n[1/4] unittest discovery...")
     unittest_result = run_unittest()
     print(unittest_result["output"], end="")
     sections.append(("UNITTEST", unittest_result["output"]))
 
-    print("\n[2/3] optional pytest...")
+    print("\n[2/4] optional pytest...")
     pytest_result = run_optional_pytest()
     print(pytest_result["output"], end="")
     sections.append(("PYTEST", pytest_result["output"]))
 
-    print("\n[3/3] Python syntax compilation...")
+    print("\n[3/4] Python syntax compilation...")
     compile_result = run_compile_check()
     print(compile_result["output"], end="")
     sections.append(("COMPILE", compile_result["output"]))
+
+    print("\n[4/4] Repository lint...")
+    lint_result = run_lint_check()
+    print(lint_result["output"], end="")
+    sections.append(("LINT", lint_result["output"]))
 
     finished = dt.datetime.now().astimezone()
     success = (
         unittest_result["success"]
         and pytest_result["success"]
         and compile_result["success"]
+        and lint_result["success"]
     )
     status = "PASSED" if success else "FAILED"
 
@@ -164,6 +187,10 @@ def main():
         "-" * 72,
         f"Status: {'PASSED' if compile_result['success'] else 'FAILED'}",
         compile_result["output"],
+        "LINT",
+        "-" * 72,
+        f"Status: {'PASSED' if lint_result['success'] else 'FAILED'}",
+        lint_result["output"],
         "",
     ]
     TEXT_REPORT.write_text("\n".join(report_lines), encoding="utf-8")
@@ -177,6 +204,7 @@ def main():
         "unittest": {k: v for k, v in unittest_result.items() if k != "output"},
         "pytest": {k: v for k, v in pytest_result.items() if k != "output"},
         "compile": {k: v for k, v in compile_result.items() if k != "output"},
+        "lint": {k: v for k, v in lint_result.items() if k != "output"},
         "report": str(TEXT_REPORT.relative_to(ROOT)),
     }
     JSON_REPORT.write_text(json.dumps(structured, indent=2) + "\n", encoding="utf-8")
