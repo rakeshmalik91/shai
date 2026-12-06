@@ -27,23 +27,6 @@ class FileExplorer(tk.Frame):
         toolbar = tk.Frame(container, bg=THEME["surface"])
         toolbar.pack(fill="x", pady=(0, 8))
 
-        # Refresh button (styled like active tab)
-        refresh_btn = tk.Button(
-            toolbar,
-            cursor="hand2",
-            text="⟳ Refresh",
-            command=self._refresh_tree,
-            bg=THEME["surface_alt"],
-            fg=THEME["accent"],
-            activebackground=THEME["surface_alt"],
-            activeforeground=THEME["fg"],
-            relief="flat",
-            padx=14,
-            pady=8,
-            font=("Segoe UI", 9, "bold"),
-        )
-        refresh_btn.pack(side="left")
-
         # Path label
         self.path_label = tk.Label(
             toolbar,

@@ -28,20 +28,6 @@ class WorktreeSidebarPanel(tk.Frame):
         toolbar = tk.Frame(main, bg=THEME["surface"])
         toolbar.pack(fill="x", pady=(0, 8))
 
-        refresh_btn = tk.Button(
-            toolbar,
-            cursor="hand2",
-            text="\u27f3 Refresh",
-            command=self._refresh_all,
-            bg=THEME["surface_alt"],
-            fg=THEME["accent"],
-            activebackground=THEME["surface_alt"],
-            activeforeground=THEME["fg"],
-            relief="flat",
-            padx=14,
-)
-        refresh_btn.pack(side="left")
-
         # Second row for Commit and Push buttons
         action_row = tk.Frame(toolbar, bg=THEME["surface"])
         action_row.pack(fill="x", pady=(4, 0))
