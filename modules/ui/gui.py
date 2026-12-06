@@ -2989,30 +2989,29 @@ class ShaiGuiApp(GuiBuilderMixin):
             "activeforeground": THEME["muted"],
         }
         if self._disable_listening:
-            self.mic_cont_btn.config(**disabled_cfg)
-            self._mic_cont_tooltip.text = (
-                "Listening disabled — enable it from Settings"
-            )
+            self.mic_cont_btn.pack_forget()
             self._stop_speech_animation()
             self._update_taskbar_listening_icon(False)
-        elif mode == "continuous":
-            self.mic_cont_btn.config(**active_cfg)
-            self._mic_cont_tooltip.text = (
-                "Listening continuously — click or press Ctrl+M to stop"
-            )
-            if not self._busy:
-                self.status_var.set("Listening (continuous)...")
-            self._start_speech_animation()
-            self._update_taskbar_listening_icon(True)
         else:
-            self._stop_speech_animation()
-            self.mic_cont_btn.config(**idle_cfg)
-            self._mic_cont_tooltip.text = (
-                "Continuous listening — auto-sends on pause (Ctrl+M)"
-            )
-            if not self._busy and self.status_var.get().startswith("Listening"):
-                self.status_var.set("Idle")
-            self._update_taskbar_listening_icon(False)
+            self.mic_cont_btn.pack(side="right", padx=(0, 6))
+            if mode == "continuous":
+                self.mic_cont_btn.config(**active_cfg)
+                self._mic_cont_tooltip.text = (
+                    "Listening continuously — click or press Ctrl+M to stop"
+                )
+                if not self._busy:
+                    self.status_var.set("Listening (continuous)...")
+                self._start_speech_animation()
+                self._update_taskbar_listening_icon(True)
+            else:
+                self._stop_speech_animation()
+                self.mic_cont_btn.config(**idle_cfg)
+                self._mic_cont_tooltip.text = (
+                    "Continuous listening — auto-sends on pause (Ctrl+M)"
+                )
+                if not self._busy and self.status_var.get().startswith("Listening"):
+                    self.status_var.set("Idle")
+                self._update_taskbar_listening_icon(False)
 
     def _start_speech_animation(self):
         self._stop_speech_animation()
