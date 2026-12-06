@@ -254,7 +254,7 @@ class HelpDialog(tk.Toplevel):
         self.wait_window(self)
 
     def _center_on_parent(self, parent):
-        """Center this dialog on the parent window."""
+        """Center this dialog on the parent window, offset slightly to the left."""
         self.update_idletasks()
         parent_x = parent.winfo_rootx()
         parent_y = parent.winfo_rooty()
@@ -262,7 +262,7 @@ class HelpDialog(tk.Toplevel):
         parent_h = parent.winfo_height()
         self_w = self.winfo_width()
         self_h = self.winfo_height()
-        x = parent_x + (parent_w - self_w) // 2
+        x = parent_x + (parent_w - self_w) // 2 - 150
         y = parent_y + (parent_h - self_h) // 2
         self.geometry(f"+{x}+{y}")
 
