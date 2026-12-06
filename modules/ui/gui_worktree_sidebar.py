@@ -118,13 +118,21 @@ class WorktreeSidebarPanel(tk.Frame):
 
         # Section 2: Staged Files
         self.staged_frame = self._create_section(
-            sections_frame, "Staged Files", "\u2705"
+            sections_frame,
+            "Staged Files",
+            "\u2705",
+            columns=("file", "unstage"),
+            actions=[("Unstage All", self._unstage_all)],
         )
         self.staged_frame.grid(row=1, column=0, sticky="nsew", pady=(0, 4))
 
         # Section 3: Unstaged Files
         self.unstaged_frame = self._create_section(
-            sections_frame, "Unstaged Files", "\U0001f4dd"
+            sections_frame,
+            "Unstaged Files",
+            "\U0001f4dd",
+            columns=("file", "stage", "discard"),
+            actions=[("Stage All", self._stage_all), ("Discard All", self._discard_all)],
         )
         self.unstaged_frame.grid(row=2, column=0, sticky="nsew")
 
@@ -132,6 +140,11 @@ class WorktreeSidebarPanel(tk.Frame):
         self.commits_tree = self.commits_frame.tree
         self.staged_tree = self.staged_frame.tree
         self.unstaged_tree = self.unstaged_frame.tree
+
+        # Bind click on unstage column
+        self.staged_tree.bind("<Button-1>", self._on_staged_click)
+        # Bind click on stage/discard columns
+        self.unstaged_tree.bind("<Button-1>", self._on_unstaged_click)
 
         # Initial load
         self._refresh_all()
@@ -169,7 +182,7 @@ class WorktreeSidebarPanel(tk.Frame):
         if hasattr(self, "push_btn") and self.push_btn.winfo_exists():
             self.push_btn.config(state=state)
 
-    def _create_section(self, parent, title, icon):
+    def _create_section(self, parent, title, icon, columns=None, actions=None):
         """Create a section with a treeview."""
         frame = tk.Frame(parent, bg=THEME["bg"])
         frame.title = title
@@ -185,6 +198,26 @@ class WorktreeSidebarPanel(tk.Frame):
             fg=THEME["fg"],
             font=("Segoe UI", 9, "bold"),
         ).pack(side="left", padx=8, pady=4)
+
+        # Action buttons on the right side of header
+        if actions:
+            for text, command in actions:
+                btn = tk.Button(
+                    header,
+                    text=text,
+                    command=command,
+                    bg=THEME["surface_alt"],
+                    fg=THEME["muted"],
+                    activebackground=THEME["button_active"],
+                    activeforeground=THEME["fg"],
+                    disabledforeground=THEME["muted"],
+                    relief="flat",
+                    padx=8,
+                    pady=2,
+                    font=("Segoe UI", 8),
+                    cursor="hand2",
+                )
+                btn.pack(side="right", padx=(0, 8))
 
         # Treeview
         tree_frame = tk.Frame(frame, bg=THEME["surface"])
@@ -212,14 +245,37 @@ class WorktreeSidebarPanel(tk.Frame):
             font=("Segoe UI", 9, "bold"),
         )
 
-        tree = ttk.Treeview(
-            tree_frame,
-            style="Worktree.Treeview",
-            show="tree",
-            selectmode="browse",
-        )
-# Set minimum width for tree column (#0) to prevent text cropping
-        tree.column("#0", width=300, minwidth=200, stretch=False)
+        if columns:
+            # Treeview with columns for actions
+            tree = ttk.Treeview(
+                tree_frame,
+                style="Worktree.Treeview",
+                show="headings",
+                selectmode="browse",
+                columns=columns,
+            )
+            # Configure columns
+            tree.heading("file", text="File")
+            tree.column("file", width=250, minwidth=150, stretch=True, anchor="w")
+            if "unstage" in columns:
+                tree.heading("unstage", text="−")
+                tree.column("unstage", width=34, minwidth=34, stretch=False, anchor="center")
+            if "stage" in columns:
+                tree.heading("stage", text="+")
+                tree.column("stage", width=34, minwidth=34, stretch=False, anchor="center")
+            if "discard" in columns:
+                tree.heading("discard", text="×")
+                tree.column("discard", width=34, minwidth=34, stretch=False, anchor="center")
+        else:
+            # Simple treeview (for commits)
+            tree = ttk.Treeview(
+                tree_frame,
+                style="Worktree.Treeview",
+                show="tree",
+                selectmode="browse",
+            )
+            tree.column("#0", width=300, minwidth=200, stretch=False)
+
         tree.pack(side="left", fill="both", expand=True)
         tree.update_idletasks()
         scrollbar = ttk.Scrollbar(
@@ -363,8 +419,8 @@ class WorktreeSidebarPanel(tk.Frame):
 
         if not output or output.startswith("Error"):
             msg = output or "(clean)"
-            self.staged_tree.insert("", "end", text=msg)
-            self.unstaged_tree.insert("", "end", text="")
+            self.staged_tree.insert("", "end", values=(msg, ""))
+            self.unstaged_tree.insert("", "end", values=("(none)", "", ""))
             return
 
         staged_files = []
@@ -377,21 +433,210 @@ class WorktreeSidebarPanel(tk.Frame):
             filepath = line[3:].strip()
             # First char = staged, second char = unstaged
             if status[0] != " " and status[0] != "?":
-                staged_files.append(f"{status[0]}  {filepath}")
+                staged_files.append((f"{status[0]}  {filepath}", filepath))
             if status[1] != " ":
-                unstaged_files.append(f"{status[1]}  {filepath}")
+                unstaged_files.append((f"{status[1]}  {filepath}", filepath))
 
         if not staged_files:
-            self.staged_tree.insert("", "end", text="(none)")
+            self.staged_tree.insert("", "end", values=("(none)", ""))
         else:
-            for f in staged_files:
-                self.staged_tree.insert("", "end", text=f)
+            for display, filepath in staged_files:
+                self.staged_tree.insert("", "end", values=(display, "−"), tags=(filepath,))
 
         if not unstaged_files:
-            self.unstaged_tree.insert("", "end", text="(none)")
+            self.unstaged_tree.insert("", "end", values=("(none)", "", ""))
         else:
-            for f in unstaged_files:
-                self.unstaged_tree.insert("", "end", text=f)
+            for display, filepath in unstaged_files:
+                self.unstaged_tree.insert("", "end", values=(display, "+", "×"), tags=(filepath,))
+
+    def _on_staged_click(self, event):
+        """Handle click on staged tree - check if unstage column was clicked."""
+        region = self.staged_tree.identify("region", event.x, event.y)
+        if region != "cell":
+            return
+        column = self.staged_tree.identify_column(event.x)
+        if column != "#2":  # unstage column
+            return
+        item = self.staged_tree.identify_row(event.y)
+        if not item:
+            return
+        tags = self.staged_tree.item(item, "tags")
+        if tags:
+            filepath = tags[0]
+            self._unstage_file(filepath)
+
+    def _unstage_file(self, filepath):
+        """Unstage a single file."""
+        import subprocess
+        from modules.tools.git import _no_window_kwargs
+
+        def worker():
+            try:
+                result = subprocess.run(
+                    ["git", "reset", "HEAD", "--", filepath],
+                    cwd=engine.ROOT,
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=10,
+                    **_no_window_kwargs(),
+                )
+                if result.returncode == 0:
+                    self._schedule_ui(self._refresh_status)
+                else:
+                    self._schedule_ui(lambda err=result.stderr: self._show_error(f"Unstage failed: {err}"))
+            except Exception as e:
+                self._schedule_ui(lambda err=e: self._show_error(f"Unstage error: {err}"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _unstage_all(self):
+        """Unstage all staged files."""
+        import subprocess
+        from modules.tools.git import _no_window_kwargs
+
+        def worker():
+            try:
+                result = subprocess.run(
+                    ["git", "reset", "HEAD"],
+                    cwd=engine.ROOT,
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=10,
+                    **_no_window_kwargs(),
+                )
+                if result.returncode == 0:
+                    self._schedule_ui(self._refresh_status)
+                else:
+                    self._schedule_ui(lambda err=result.stderr: self._show_error(f"Unstage all failed: {err}"))
+            except Exception as e:
+                self._schedule_ui(lambda err=e: self._show_error(f"Unstage all error: {err}"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_unstaged_click(self, event):
+        """Handle click on unstaged tree - check if stage or discard column was clicked."""
+        region = self.unstaged_tree.identify("region", event.x, event.y)
+        if region != "cell":
+            return
+        column = self.unstaged_tree.identify_column(event.x)
+        item = self.unstaged_tree.identify_row(event.y)
+        if not item:
+            return
+        tags = self.unstaged_tree.item(item, "tags")
+        if not tags:
+            return
+        filepath = tags[0]
+        if column == "#2":  # stage column
+            self._stage_file(filepath)
+        elif column == "#3":  # discard column
+            self._discard_file(filepath)
+
+    def _stage_file(self, filepath):
+        """Stage a single file."""
+        import subprocess
+        from modules.tools.git import _no_window_kwargs
+
+        def worker():
+            try:
+                result = subprocess.run(
+                    ["git", "add", "--", filepath],
+                    cwd=engine.ROOT,
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=10,
+                    **_no_window_kwargs(),
+                )
+                if result.returncode == 0:
+                    self._schedule_ui(self._refresh_status)
+                else:
+                    self._schedule_ui(lambda err=result.stderr: self._show_error(f"Stage failed: {err}"))
+            except Exception as e:
+                self._schedule_ui(lambda err=e: self._show_error(f"Stage error: {err}"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _discard_file(self, filepath):
+        """Discard changes to a single file."""
+        import subprocess
+        from modules.tools.git import _no_window_kwargs
+
+        def worker():
+            try:
+                result = subprocess.run(
+                    ["git", "checkout", "--", filepath],
+                    cwd=engine.ROOT,
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=10,
+                    **_no_window_kwargs(),
+                )
+                if result.returncode == 0:
+                    self._schedule_ui(self._refresh_status)
+                else:
+                    self._schedule_ui(lambda err=result.stderr: self._show_error(f"Discard failed: {err}"))
+            except Exception as e:
+                self._schedule_ui(lambda err=e: self._show_error(f"Discard error: {err}"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _stage_all(self):
+        """Stage all unstaged files."""
+        import subprocess
+        from modules.tools.git import _no_window_kwargs
+
+        def worker():
+            try:
+                result = subprocess.run(
+                    ["git", "add", "."],
+                    cwd=engine.ROOT,
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=10,
+                    **_no_window_kwargs(),
+                )
+                if result.returncode == 0:
+                    self._schedule_ui(self._refresh_status)
+                else:
+                    self._schedule_ui(lambda err=result.stderr: self._show_error(f"Stage all failed: {err}"))
+            except Exception as e:
+                self._schedule_ui(lambda err=e: self._show_error(f"Stage all error: {err}"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _discard_all(self):
+        """Discard all unstaged changes."""
+        import subprocess
+        from modules.tools.git import _no_window_kwargs
+
+        def worker():
+            try:
+                result = subprocess.run(
+                    ["git", "checkout", "--", "."],
+                    cwd=engine.ROOT,
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=10,
+                    **_no_window_kwargs(),
+                )
+                if result.returncode == 0:
+                    self._schedule_ui(self._refresh_status)
+                else:
+                    self._schedule_ui(lambda err=result.stderr: self._show_error(f"Discard all failed: {err}"))
+            except Exception as e:
+                self._schedule_ui(lambda err=e: self._show_error(f"Discard all error: {err}"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_error(self, message):
+        """Show error message in status trees."""
+        self.staged_tree.delete(*self.staged_tree.get_children())
+        self.staged_tree.insert("", "end", values=(message, ""))
 
     def refresh(self):
         """Public method to trigger refresh from outside."""
