@@ -244,6 +244,13 @@ class WorktreeSidebarPanel(tk.Frame):
             relief="flat",
             font=("Segoe UI", 9, "bold"),
         )
+        # Disable hover/active highlight on headings
+        style.map(
+            "Worktree.Treeview.Heading",
+            background=[("active", THEME["bg"]), ("pressed", THEME["bg"])],
+            foreground=[("active", THEME["fg"]), ("pressed", THEME["fg"])],
+            relief=[("active", "flat"), ("pressed", "flat")],
+        )
 
         if columns:
             # Treeview with columns for actions
