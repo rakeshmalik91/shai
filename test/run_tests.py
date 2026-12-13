@@ -24,6 +24,8 @@ PYTEST_XML = TEST_DIR / "test_report_pytest.xml"
 
 # Keep in sync with modules.ui.speech.NO_SOUND_ENV_VAR.
 NO_SOUND_ENV_VAR = "SHAI_NO_SOUND"
+# Keep in sync with modules.ui.popups.NO_POPUPS_ENV_VAR.
+NO_POPUPS_ENV_VAR = "SHAI_NO_POPUPS"
 _TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
 
 
@@ -39,6 +41,16 @@ def parse_args(argv=None):
             "variable is inherited by the pytest subprocess."
         ),
     )
+    parser.add_argument(
+        "--no-popups",
+        action="store_true",
+        help=(
+            "Run without GUI popups: set the SHAI_NO_POPUPS=1 environment "
+            "variable so modal dialogs, message boxes, file dialogs, and "
+            "popout windows are suppressed. The variable is inherited by "
+            "the pytest subprocess."
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -47,6 +59,13 @@ def apply_no_sound(no_sound: bool) -> bool:
     if no_sound:
         os.environ[NO_SOUND_ENV_VAR] = "1"
     return os.environ.get(NO_SOUND_ENV_VAR, "").strip().lower() in _TRUTHY_ENV_VALUES
+
+
+def apply_no_popups(no_popups: bool) -> bool:
+    """Set ``SHAI_NO_POPUPS=1`` when requested; return the effective state."""
+    if no_popups:
+        os.environ[NO_POPUPS_ENV_VAR] = "1"
+    return os.environ.get(NO_POPUPS_ENV_VAR, "").strip().lower() in _TRUTHY_ENV_VALUES
 
 
 class RecordingResult(unittest.TextTestResult):
@@ -157,6 +176,7 @@ def run_lint_check():
 def main(argv=None):
     args = parse_args(argv)
     sound_disabled = apply_no_sound(args.no_sound)
+    popups_disabled = apply_no_popups(args.no_popups)
     os.chdir(ROOT)
     started = dt.datetime.now().astimezone()
     sections = []
@@ -164,6 +184,7 @@ def main(argv=None):
     print(f"Started: {started.isoformat()}")
     print(f"Python: {sys.version.split()[0]}")
     print(f"Sound: {'disabled (--no-sound)' if sound_disabled else 'enabled'}")
+    print(f"Popups: {'disabled (--no-popups)' if popups_disabled else 'enabled'}")
 
     print("\n[1/4] unittest discovery...")
     unittest_result = run_unittest()
@@ -203,6 +224,7 @@ def main(argv=None):
         f"Duration: {(finished - started).total_seconds():.2f} seconds",
         f"Python: {sys.version.split()[0]}",
         f"Sound: {'disabled' if sound_disabled else 'enabled'}",
+        f"Popups: {'disabled' if popups_disabled else 'enabled'}",
         "",
         "UNITTEST",
         "-" * 72,
@@ -233,6 +255,7 @@ def main(argv=None):
         "duration_seconds": round((finished - started).total_seconds(), 2),
         "python_version": sys.version.split()[0],
         "sound_disabled": sound_disabled,
+        "popups_disabled": popups_disabled,
         "unittest": {k: v for k, v in unittest_result.items() if k != "output"},
         "pytest": {k: v for k, v in pytest_result.items() if k != "output"},
         "compile": {k: v for k, v in compile_result.items() if k != "output"},

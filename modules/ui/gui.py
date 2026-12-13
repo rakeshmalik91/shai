@@ -34,6 +34,7 @@ from modules.conversation_history import ConversationHistory
 from modules.engine import agent_runtime as engine
 from modules.engine.interaction import InteractionHandler, set_interaction_handler
 from modules.engine.process_control import IterationInterrupted, set_external_cancel_event
+from modules.ui.popups import is_popups_disabled
 from modules.logging_config import get_logger, init_default_logging
 from modules.model_routing import resolve_model as resolve_routed_model
 from modules.provider_selection import (
@@ -1104,6 +1105,8 @@ class ShaiGuiApp(GuiBuilderMixin):
             pass
 
     def _open_code_popout(self, block: dict):
+        if is_popups_disabled():
+            return
         win = tk.Toplevel(self.root)
         win.title(f"ShAI — {block.get('label', 'code')}")
         win.configure(bg=THEME["bg"])
@@ -1908,6 +1911,8 @@ class ShaiGuiApp(GuiBuilderMixin):
         self._append_output(f"\n[ShAI] Switched to {MODE_LABELS[new_mode]}.\n", "system")
 
     def _choose_project_dialog(self):
+        if is_popups_disabled():
+            return
         chosen = filedialog.askdirectory(initialdir=str(engine.ROOT), title="Select Project Folder")
         if chosen:
             self._switch_project(chosen)
@@ -2387,11 +2392,14 @@ class ShaiGuiApp(GuiBuilderMixin):
         if user_text == "/reset":
             self._modal_dialog_open = True
             try:
-                confirmed = messagebox.askyesno(
-                    "ShAI — Confirm Reset",
-                    "Clear conversation history and current task plan?",
-                    parent=self.root,
-                )
+                if is_popups_disabled():
+                    confirmed = False
+                else:
+                    confirmed = messagebox.askyesno(
+                        "ShAI — Confirm Reset",
+                        "Clear conversation history and current task plan?",
+                        parent=self.root,
+                    )
             finally:
                 self._modal_dialog_open = False
             if not confirmed:
@@ -3187,6 +3195,8 @@ class ShaiGuiApp(GuiBuilderMixin):
 
     def _open_file_in_editor(self, path: str):
         """Open a file in the system's default editor."""
+        if is_popups_disabled():
+            return
         import subprocess
         import sys
         try:

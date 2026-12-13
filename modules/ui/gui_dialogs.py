@@ -11,6 +11,7 @@ from modules.engine.interaction import InteractionHandler
 from modules.commands.help import HELP_TEXT
 from modules.provider_selection import PROVIDERS, get_available_models
 from modules.ui.gui_window_utils import center_window
+from modules.ui.popups import is_popups_disabled
 from modules.ui.speech import format_wake_words, normalize_wake_words
 from modules.ui.gui_tokens import (
     apply_token_env_vars, get_token_env_specs,
@@ -29,6 +30,8 @@ class GuiInteractionHandler(InteractionHandler):
     def confirm_action(
         self, prompt: str, category: str | None = None, tool: str | None = None
     ) -> bool:
+        if is_popups_disabled():
+            return False
         def _ask():
             dialog = _ChoiceDialog(
                 title="ShAI — Confirm Action",
@@ -53,6 +56,8 @@ class GuiInteractionHandler(InteractionHandler):
     def confirm_risky_action(
         self, prompt: str, category: str | None = None, tool: str | None = None
     ) -> bool:
+        if is_popups_disabled():
+            return False
         def _ask():
             return messagebox.askyesno(
                 "ShAI — Risky Action Confirmation", prompt.strip(), parent=self._root
@@ -63,6 +68,8 @@ class GuiInteractionHandler(InteractionHandler):
     def select_choice(
         self, prompt: str, choices: list[str], default: str | None = None
     ) -> str:
+        if is_popups_disabled():
+            return default or "deny"
         def _ask():
             buttons = [(c, c) for c in choices] if choices else [("OK", default or "")]
             dialog = _ChoiceDialog(
@@ -76,6 +83,8 @@ class GuiInteractionHandler(InteractionHandler):
         return self._ui_call(_ask) or "deny"
 
     def confirm_os_command(self, preview: str) -> bool:
+        if is_popups_disabled():
+            return False
         def _ask():
             return messagebox.askyesno(
                 "ShAI — OS Command Approval",
@@ -88,6 +97,8 @@ class GuiInteractionHandler(InteractionHandler):
     def request_os_command_permission(
         self, command: str, subcommand: str | None = None
     ) -> str:
+        if is_popups_disabled():
+            return "deny"
         executable = command.split(None, 1)[0] if command.strip() else command
 
         def _ask():
@@ -112,6 +123,8 @@ class GuiInteractionHandler(InteractionHandler):
         return self._ui_call(_ask) or "deny"
 
     def request_command_whitelist(self, command: str) -> bool:
+        if is_popups_disabled():
+            return False
         def _ask():
             return messagebox.askyesno(
                 "ShAI — Allowlist Command",
@@ -132,6 +145,9 @@ class _ChoiceDialog(tk.Toplevel):
         self.configure(bg=THEME["bg"])
         self.resizable(False, False)
         self.result = default
+        if is_popups_disabled():
+            self.destroy()
+            return
 
         frame = tk.Frame(self, bg=THEME["bg"], padx=16, pady=14)
         frame.pack(fill="both", expand=True)
@@ -181,6 +197,9 @@ class HelpDialog(tk.Toplevel):
 
     def __init__(self, parent):
         super().__init__(parent)
+        if is_popups_disabled():
+            self.destroy()
+            return
         self.title("ShAI — Help")
         self.configure(bg=THEME["bg"])
         self.geometry("600x500")
@@ -279,6 +298,9 @@ class ModelPickerDialog(tk.Toplevel):
         self.minsize(440, 380)
         self.selected: tuple[str, str] | None = None
         self._all_models: list[str] = []
+        if is_popups_disabled():
+            self.destroy()
+            return
 
         container = tk.Frame(self, bg=THEME["bg"], padx=14, pady=12)
         container.pack(fill="both", expand=True)
@@ -456,7 +478,8 @@ class ModelPickerDialog(tk.Toplevel):
         provider = self.provider_var.get().strip()
         model = self.model_var.get().strip()
         if not provider or not model:
-            messagebox.showwarning("ShAI", "Please select or enter a model ID.", parent=self)
+            if not is_popups_disabled():
+                messagebox.showwarning("ShAI", "Please select or enter a model ID.", parent=self)
             return
         self.selected = (provider, model)
         self.destroy()
@@ -479,6 +502,9 @@ class SettingsDialog(tk.Toplevel):
         self.saved_vars: list[str] | None = None
         self.saved_gui_settings: dict | None = None
         self.saved_geometry: dict | None = None
+        if is_popups_disabled():
+            self.destroy()
+            return
         cfg = gui_settings or {}
 
         outer = tk.Frame(self, bg=THEME["bg"])
@@ -794,9 +820,10 @@ class SettingsDialog(tk.Toplevel):
                 try:
                     persist_windows_user_env_vars(tokens)
                 except OSError as exc:
-                    messagebox.showwarning(
-                        "ShAI — Settings",
-                        f"Saved to current session, but could not persist to Windows user environment:\n{exc}",
-                        parent=self,
-                    )
+                    if not is_popups_disabled():
+                        messagebox.showwarning(
+                            "ShAI — Settings",
+                            f"Saved to current session, but could not persist to Windows user environment:\n{exc}",
+                            parent=self,
+                        )
         self.destroy()

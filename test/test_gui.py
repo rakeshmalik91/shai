@@ -22,9 +22,20 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from modules.ui import gui
+from modules.ui.popups import NO_POPUPS_ENV_VAR
 
 
 class GuiHelpersTests(unittest.TestCase):
+    def setUp(self):
+        # These tests exercise real dialogs, so opt back in even when the
+        # runner was invoked with --no-popups (SHAI_NO_POPUPS=1).
+        self._popups_env_patch = patch.dict(os.environ)
+        self._popups_env_patch.start()
+        os.environ.pop(NO_POPUPS_ENV_VAR, None)
+
+    def tearDown(self):
+        self._popups_env_patch.stop()
+
     def test_strip_ansi_removes_escape_sequences(self):
         colored = "\033[1;32m[ShAI]\033[0m Hello \033[31mworld\033[0m"
         self.assertEqual(gui.strip_ansi(colored), "[ShAI] Hello world")
@@ -194,6 +205,11 @@ class ShaiGuiAppTests(unittest.TestCase):
             self.tk_root.withdraw()
         except tk.TclError as exc:
             self.skipTest(f"Tk display not available: {exc}")
+        # These tests exercise real dialogs/tooltips, so opt back in even
+        # when the runner was invoked with --no-popups (SHAI_NO_POPUPS=1).
+        self._popups_env_patch = patch.dict(os.environ)
+        self._popups_env_patch.start()
+        os.environ.pop(NO_POPUPS_ENV_VAR, None)
         self.temp_dir = tempfile.TemporaryDirectory()
         self.orig_root = gui.engine.ROOT
         self.orig_provider = gui.engine.PROVIDER
@@ -207,6 +223,7 @@ class ShaiGuiAppTests(unittest.TestCase):
         self.sound_patch.start()
 
     def tearDown(self):
+        self._popups_env_patch.stop()
         self.sound_patch.stop()
         self.wake_patch.stop()
         self.state_patch.stop()

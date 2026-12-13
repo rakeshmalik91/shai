@@ -9,6 +9,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 from modules.engine import agent_runtime as engine
 from modules.ui.gui_theme import THEME
+from modules.ui.popups import is_popups_disabled
 
 class FileExplorer(tk.Frame):
     """File explorer panel embedded in the main window (left sidebar)."""
@@ -266,6 +267,8 @@ class ToolTip:
         self.delay_ms = delay_ms
         self._after_id: str | None = None
         self._tip_window: tk.Toplevel | None = None
+        if is_popups_disabled():
+            return
         widget.bind("<Enter>", self._schedule, add="+")
         widget.bind("<Leave>", self._hide, add="+")
         widget.bind("<ButtonPress>", self._hide, add="+")
@@ -301,6 +304,8 @@ class ToolTip:
         return 0, 0, widget.winfo_screenwidth(), widget.winfo_screenheight()
 
     def show(self) -> None:
+        if is_popups_disabled():
+            return
         if self._tip_window is not None or not self.text:
             return
         try:

@@ -11,6 +11,7 @@ from tkinter import messagebox, ttk
 from modules.engine import agent_runtime as engine
 from modules.ui.gui_theme import THEME
 from modules.ui.gui_panels import ToolTip
+from modules.ui.popups import is_popups_disabled
 
 
 class WorktreePanel(tk.Toplevel):
@@ -19,6 +20,9 @@ class WorktreePanel(tk.Toplevel):
     def __init__(self, parent, engine_ref):
         super().__init__(parent)
         self.engine = engine_ref
+        if is_popups_disabled():
+            self.destroy()
+            return
         self.title("ShAI Worktree")
         self.geometry("400x600")
         self.minsize(350, 400)
@@ -479,9 +483,9 @@ class WorktreePanel(tk.Toplevel):
                 if result.returncode == 0:
                     self.after(0, self._refresh_status)
                 else:
-                    self.after(0, lambda: messagebox.showerror("Error", f"Failed to unstage {filepath}: {result.stderr}"))
+                    self.after(0, lambda: self._show_error(f"Failed to unstage {filepath}: {result.stderr}"))
             except Exception as e:
-                self.after(0, lambda: messagebox.showerror("Error", f"Failed to unstage {filepath}: {e}"))
+                self.after(0, lambda: self._show_error(f"Failed to unstage {filepath}: {e}"))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -502,9 +506,9 @@ class WorktreePanel(tk.Toplevel):
                 if result.returncode == 0:
                     self.after(0, self._refresh_status)
                 else:
-                    self.after(0, lambda: messagebox.showerror("Error", f"Failed to stage all: {result.stderr}"))
+                    self.after(0, lambda: self._show_error(f"Failed to stage all: {result.stderr}"))
             except Exception as e:
-                self.after(0, lambda: messagebox.showerror("Error", f"Failed to stage all: {e}"))
+                self.after(0, lambda: self._show_error(f"Failed to stage all: {e}"))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -525,9 +529,9 @@ class WorktreePanel(tk.Toplevel):
                 if result.returncode == 0:
                     self.after(0, self._refresh_status)
                 else:
-                    self.after(0, lambda: messagebox.showerror("Error", f"Failed to unstage all: {result.stderr}"))
+                    self.after(0, lambda: self._show_error(f"Failed to unstage all: {result.stderr}"))
             except Exception as e:
-                self.after(0, lambda: messagebox.showerror("Error", f"Failed to unstage all: {e}"))
+                self.after(0, lambda: self._show_error(f"Failed to unstage all: {e}"))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -548,15 +552,15 @@ class WorktreePanel(tk.Toplevel):
                 if result.returncode == 0:
                     self.after(0, self._refresh_status)
                 else:
-                    self.after(0, lambda: messagebox.showerror("Error", f"Failed to stage {filepath}: {result.stderr}"))
+                    self.after(0, lambda: self._show_error(f"Failed to stage {filepath}: {result.stderr}"))
             except Exception as e:
-                self.after(0, lambda: messagebox.showerror("Error", f"Failed to stage {filepath}: {e}"))
+                self.after(0, lambda: self._show_error(f"Failed to stage {filepath}: {e}"))
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _discard_file(self, filepath):
         """Discard changes to a file."""
-        if not messagebox.askyesno("Discard Changes", f"Discard all changes to {filepath}? This cannot be undone."):
+        if is_popups_disabled() or not messagebox.askyesno("Discard Changes", f"Discard all changes to {filepath}? This cannot be undone."):
             return
 
         def worker():
@@ -586,11 +590,16 @@ class WorktreePanel(tk.Toplevel):
                 if result.returncode == 0:
                     self.after(0, self._refresh_status)
                 else:
-                    self.after(0, lambda: messagebox.showerror("Error", f"Failed to discard {filepath}: {result.stderr}"))
+                    self.after(0, lambda: self._show_error(f"Failed to discard {filepath}: {result.stderr}"))
             except Exception as e:
-                self.after(0, lambda: messagebox.showerror("Error", f"Failed to discard {filepath}: {e}"))
+                self.after(0, lambda: self._show_error(f"Failed to discard {filepath}: {e}"))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _show_error(self, message):
+        """Show an error popup unless popups are disabled."""
+        if not is_popups_disabled():
+            messagebox.showerror("Error", message)
 
     def _on_close(self):
         """Handle window close."""
