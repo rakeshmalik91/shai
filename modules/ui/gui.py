@@ -63,10 +63,12 @@ from modules.ui.gui_helpers import (
     _split_diff_blocks, split_markdown_code_blocks,
 )
 from modules.ui.speech import (
+    DEFAULT_WAKE_WORDS,
     SpeechToTextSession,
     WakeWordSession,
     is_speech_cancel_command,
     is_speech_stop_listening_command,
+    normalize_wake_words,
     play_speech_cue,
 )
 from modules.ui.tray import (
@@ -325,6 +327,7 @@ class ShaiGuiApp(GuiBuilderMixin):
         self._sound_cue_success = True
         self._sound_cue_error = True
         self._disable_listening = False
+        self._wake_words: tuple[str, ...] = DEFAULT_WAKE_WORDS
         self._turn_had_error = False
         self._settings_geometry: dict | None = None
         self._modal_dialog_open = False
@@ -2201,6 +2204,7 @@ class ShaiGuiApp(GuiBuilderMixin):
                 "sound_cue_success": self._sound_cue_success,
                 "sound_cue_error": self._sound_cue_error,
                 "disable_listening": self._disable_listening,
+                "wake_words": list(self._wake_words),
             },
             geometry_state=self._settings_geometry,
         )
@@ -2227,6 +2231,18 @@ class ShaiGuiApp(GuiBuilderMixin):
             self._apply_listening_disabled(
                 bool(dialog.saved_gui_settings.get("disable_listening", False))
             )
+            _previous_wake_words = self._wake_words
+            self._wake_words = normalize_wake_words(
+                dialog.saved_gui_settings.get("wake_words")
+            )
+            if (
+                self._wake_words != _previous_wake_words
+                and self._wake_session is not None
+                and self._wake_session.is_running
+            ):
+                # Restart so the running listener picks up the new phrases.
+                self._stop_wake_word_listening()
+                self._start_wake_word_listening()
             self._apply_always_on_top()
             state_dirty = True
         if state_dirty:
@@ -2655,6 +2671,7 @@ class ShaiGuiApp(GuiBuilderMixin):
         self._sound_cue_success = saved.get("sound_cue_success", True) is not False
         self._sound_cue_error = saved.get("sound_cue_error", True) is not False
         self._disable_listening = saved.get("disable_listening") is True
+        self._wake_words = normalize_wake_words(saved.get("wake_words"))
         saved_settings_geo = saved.get("settings_geometry")
         self._settings_geometry = saved_settings_geo if isinstance(saved_settings_geo, dict) else None
         self._sidebar_visible = saved.get("sidebar_visible", True) is not False
@@ -2735,6 +2752,7 @@ class ShaiGuiApp(GuiBuilderMixin):
                 "sound_cue_success": self._sound_cue_success,
                 "sound_cue_error": self._sound_cue_error,
                 "disable_listening": self._disable_listening,
+                "wake_words": list(self._wake_words),
                 "settings_geometry": self._settings_geometry,
                 "sidebar_visible": self._sidebar_visible,
                 "sidebar_mode": self._sidebar_mode,
@@ -3117,6 +3135,7 @@ class ShaiGuiApp(GuiBuilderMixin):
         if self._wake_session is not None and self._wake_session.is_running:
             return
         session = WakeWordSession(
+            wake_words=self._wake_words,
             on_wake=lambda text: self._event_queue.put(("wake_word", text, None)),
         )
         self._wake_session = session

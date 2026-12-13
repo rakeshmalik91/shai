@@ -16,6 +16,7 @@ import json
 import math
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -135,12 +136,63 @@ def is_speech_stop_listening_command(text: str) -> bool:
     return normalized in _SPEECH_STOP_LISTENING_PHRASES
 
 
+DEFAULT_WAKE_WORDS = ("Shai", "Hey Shai", "Okay Shai")
+_MAX_WAKE_WORDS = 10
+_MAX_WAKE_WORD_CHARS = 40
+
+
+def normalize_wake_words(value) -> tuple[str, ...]:
+    """Normalize user-configured wake words into a clean tuple of phrases.
+
+    Accepts ``None``, a comma/semicolon/newline-separated string, or an
+    iterable of strings (each of which may itself contain separators).
+    Whitespace is collapsed, surrounding punctuation is stripped, and
+    duplicates are removed case-insensitively while preserving the first
+    occurrence's casing and order. Empty or invalid input falls back to
+    :data:`DEFAULT_WAKE_WORDS` so the listener always has a grammar.
+    """
+    if value is None:
+        return DEFAULT_WAKE_WORDS
+    if isinstance(value, str):
+        candidates = [value]
+    else:
+        try:
+            candidates = [str(item) for item in value]
+        except TypeError:
+            return DEFAULT_WAKE_WORDS
+    phrases: list[str] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        for part in re.split(r"[,;\n]+", candidate):
+            phrase = " ".join(part.split()).strip(" \t\"'.,!?;:")
+            if not phrase:
+                continue
+            phrase = phrase[:_MAX_WAKE_WORD_CHARS].strip()
+            key = phrase.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            phrases.append(phrase)
+            if len(phrases) >= _MAX_WAKE_WORDS:
+                break
+        if len(phrases) >= _MAX_WAKE_WORDS:
+            break
+    return tuple(phrases) if phrases else DEFAULT_WAKE_WORDS
+
+
+def format_wake_words(value) -> str:
+    """Return wake words as a single comma-separated string for display."""
+    return ", ".join(normalize_wake_words(value))
+
+
 def build_powershell_wake_word_script(
-    wake_words: tuple[str, ...] = ("Shai", "Hey Shai", "Okay Shai"),
+    wake_words: tuple[str, ...] = DEFAULT_WAKE_WORDS,
     min_confidence: float = 0.6,
 ) -> str:
     """Return a PowerShell script that listens locally for wake words."""
-    escaped = ", ".join("'" + w.replace("'", "''") + "'" for w in wake_words)
+    escaped = ", ".join(
+        "'" + w.replace("'", "''") + "'" for w in normalize_wake_words(wake_words)
+    )
     return (
         "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n"
         "$ErrorActionPreference = 'Stop'\n"
@@ -178,10 +230,10 @@ class WakeWordSession:
 
     def __init__(
         self,
-        wake_words: tuple[str, ...] = ("Shai", "Hey Shai", "Okay Shai"),
+        wake_words: tuple[str, ...] = DEFAULT_WAKE_WORDS,
         on_wake: Callable[[str], None] | None = None,
     ):
-        self.wake_words = wake_words
+        self.wake_words = normalize_wake_words(wake_words)
         self._on_wake = on_wake
         self._lock = threading.Lock()
         self._proc: subprocess.Popen | None = None

@@ -11,6 +11,7 @@ from modules.engine.interaction import InteractionHandler
 from modules.commands.help import HELP_TEXT
 from modules.provider_selection import PROVIDERS, get_available_models
 from modules.ui.gui_window_utils import center_window
+from modules.ui.speech import format_wake_words, normalize_wake_words
 from modules.ui.gui_tokens import (
     apply_token_env_vars, get_token_env_specs,
     persist_windows_user_env_vars, save_token_store,
@@ -541,6 +542,7 @@ class SettingsDialog(tk.Toplevel):
         self._sound_cue_success_var = tk.BooleanVar(value=bool(cfg.get("sound_cue_success", True)))
         self._sound_cue_error_var = tk.BooleanVar(value=bool(cfg.get("sound_cue_error", True)))
         self._disable_listening_var = tk.BooleanVar(value=bool(cfg.get("disable_listening", False)))
+        self._wake_words_var = tk.StringVar(value=format_wake_words(cfg.get("wake_words")))
 
         for label_text, var in (
             ("Always on top", self._always_on_top_var),
@@ -566,6 +568,35 @@ class SettingsDialog(tk.Toplevel):
                 anchor="w",
                 font=("Segoe UI", 9),
             ).pack(fill="x", pady=4)
+
+        tk.Label(
+            gui_tab,
+            text="Wake words (comma-separated, e.g. Shai, Hey Shai):",
+            bg=THEME["bg"],
+            fg=THEME["fg"],
+            font=("Segoe UI", 9),
+            anchor="w",
+        ).pack(fill="x", pady=(10, 2))
+        self._wake_words_entry = tk.Entry(
+            gui_tab,
+            textvariable=self._wake_words_var,
+            bg=THEME["surface"],
+            fg=THEME["fg"],
+            insertbackground=THEME["fg"],
+            relief="flat",
+            font=("Segoe UI", 10),
+        )
+        self._wake_words_entry.pack(fill="x", ipady=4)
+        tk.Label(
+            gui_tab,
+            text="Saying one of these phrases starts listening. "
+            "Changes apply the next time wake-word listening starts.",
+            bg=THEME["bg"],
+            fg=THEME["muted"],
+            font=("Segoe UI", 8),
+            anchor="w",
+            justify="left",
+        ).pack(fill="x", pady=(2, 0))
 
         # Tab 2: API tokens
         tokens_tab = tk.Frame(self._content_frame, bg=THEME["bg"])
@@ -750,6 +781,7 @@ class SettingsDialog(tk.Toplevel):
             "sound_cue_success": bool(self._sound_cue_success_var.get()),
             "sound_cue_error": bool(self._sound_cue_error_var.get()),
             "disable_listening": bool(self._disable_listening_var.get()),
+            "wake_words": list(normalize_wake_words(self._wake_words_var.get())),
         }
         tokens = {env_name: var.get() for env_name, var in self._vars.items()}
         if tokens != self._initial_tokens:

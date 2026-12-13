@@ -643,6 +643,8 @@ class ShaiGuiAppTests(unittest.TestCase):
             dialog._close_to_tray_var.set(False)
             dialog._minimize_on_focus_loss_var.set(True)
             dialog._sound_cues_var.set(False)
+            dialog._wake_words_entry.delete(0, "end")
+            dialog._wake_words_entry.insert(0, "Jarvis, Hey Jarvis, jarvis")
             with patch.object(gui, "save_token_store"), \
                  patch.object(gui, "persist_windows_user_env_vars"):
                 dialog._save()
@@ -656,6 +658,7 @@ class ShaiGuiAppTests(unittest.TestCase):
                 "sound_cue_success": True,
                 "sound_cue_error": True,
                 "disable_listening": False,
+                "wake_words": ["Jarvis", "Hey Jarvis"],
             })
             # Saving GUI-only changes must not report token updates
             self.assertIsNone(dialog.saved_vars)
@@ -728,6 +731,32 @@ class ShaiGuiAppTests(unittest.TestCase):
         wake_ps = speech.build_powershell_wake_word_script(("Shai", "Hey Shai"))
         self.assertIn("'Shai', 'Hey Shai'", wake_ps)
         self.assertIn("RecognizeMode]::Multiple", wake_ps)
+
+        # Configurable wake words: normalization falls back to defaults,
+        # trims/dedupes case-insensitively, and caps the phrase count.
+        self.assertEqual(speech.normalize_wake_words(None), speech.DEFAULT_WAKE_WORDS)
+        self.assertEqual(speech.normalize_wake_words(""), speech.DEFAULT_WAKE_WORDS)
+        self.assertEqual(speech.normalize_wake_words([]), speech.DEFAULT_WAKE_WORDS)
+        self.assertEqual(speech.normalize_wake_words(42), speech.DEFAULT_WAKE_WORDS)
+        self.assertEqual(
+            speech.normalize_wake_words("Jarvis, Hey Jarvis, jarvis, , Computer"),
+            ("Jarvis", "Hey Jarvis", "Computer"),
+        )
+        self.assertEqual(
+            speech.normalize_wake_words(["  Hey   Shai ", "Shai"]),
+            ("Hey Shai", "Shai"),
+        )
+        self.assertEqual(len(speech.normalize_wake_words([f"word{i}" for i in range(25)])), 10)
+        self.assertEqual(speech.format_wake_words(["Jarvis"]), "Jarvis")
+        self.assertEqual(
+            speech.format_wake_words(None),
+            ", ".join(speech.DEFAULT_WAKE_WORDS),
+        )
+        custom_ps = speech.build_powershell_wake_word_script(("O'Brien",))
+        self.assertIn("'O''Brien'", custom_ps)
+        self.assertNotIn("'Shai'", custom_ps)
+        custom_ws = speech.WakeWordSession(wake_words=("Jarvis",), on_wake=lambda text: None)
+        self.assertEqual(custom_ws.wake_words, ("Jarvis",))
 
         wakes = []
         wake_proc = MagicMock()
@@ -1263,6 +1292,50 @@ class GuiRegressionTests(unittest.TestCase):
             app._apply_listening_disabled(False)
         self.assertFalse(app._disable_listening)
         app.root.after_idle.assert_called_once_with(start_wake)
+
+    def test_wake_words_persist_in_gui_state(self):
+        app = object.__new__(gui.ShaiGuiApp)
+        app._state_root = "state-root"
+        app._mode = "chat"
+        app._speech_mode = "off"
+        app._always_on_top = False
+        app._start_minimized = False
+        app._minimize_to_tray = True
+        app._close_to_tray = True
+        app._minimize_on_focus_loss = False
+        app._sound_cues = True
+        app._sound_cue_success = True
+        app._sound_cue_error = True
+        app._disable_listening = False
+        app._wake_words = ("Jarvis", "Hey Jarvis")
+        app._settings_geometry = None
+        app._sidebar_visible = True
+        app._sidebar_mode = "worktree"
+        app.root = MagicMock()
+        app.root.winfo_width.return_value = 800
+        app.root.winfo_height.return_value = 600
+        app.root.winfo_x.return_value = 10
+        app.root.winfo_y.return_value = 20
+        app.root.state.return_value = "normal"
+        with patch.object(gui, "save_gui_state") as save_state:
+            app._save_current_gui_state()
+        saved = save_state.call_args.args[1]
+        self.assertEqual(saved["wake_words"], ["Jarvis", "Hey Jarvis"])
+
+        # Restoring applies the saved phrases (normalized).
+        app.root.winfo_screenwidth.return_value = 1920
+        app.root.winfo_screenheight.return_value = 1080
+        with patch.object(gui, "load_gui_state", return_value={
+            "wake_words": ["  Computer ", "computer", "Hey Computer"],
+        }), patch.object(app, "_apply_always_on_top"):
+            app._restore_gui_state()
+        self.assertEqual(app._wake_words, ("Computer", "Hey Computer"))
+
+        # Missing/empty saved value falls back to the defaults.
+        with patch.object(gui, "load_gui_state", return_value={}), \
+             patch.object(app, "_apply_always_on_top"):
+            app._restore_gui_state()
+        self.assertEqual(app._wake_words, gui.DEFAULT_WAKE_WORDS)
 
     def test_worktree_status_populates_action_cells(self):
         class FakeTree:
