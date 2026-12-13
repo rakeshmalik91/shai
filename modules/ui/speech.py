@@ -366,6 +366,22 @@ _CUE_TONES: dict[str, tuple[tuple[int, int], ...]] = {
 }
 _CUE_WAV_CACHE: dict[str, bytes] = {}
 
+NO_SOUND_ENV_VAR = "SHAI_NO_SOUND"
+_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def is_sound_disabled() -> bool:
+    """Return True when ``SHAI_NO_SOUND`` requests silent playback (e.g. tests)."""
+    return os.environ.get(NO_SOUND_ENV_VAR, "").strip().lower() in _TRUTHY_ENV_VALUES
+
+
+def _sound_enabled(enabled: bool | None = None) -> bool:
+    # SHAI_NO_SOUND is an authoritative kill-switch: it silences playback
+    # even when a caller explicitly passes enabled=True.
+    if is_sound_disabled():
+        return False
+    return True if enabled is None else bool(enabled)
+
 
 def build_chime_wav_bytes(
     tones: tuple[tuple[int, int], ...],
@@ -389,8 +405,9 @@ def build_chime_wav_bytes(
     return pcm_to_wav_bytes(samples.tobytes(), sample_rate=sample_rate)
 
 
-def play_speech_cue(cue: str) -> None:
-    """Play a non-blocking audio cue ('start', 'stop', or 'send') on Windows."""
+def _play_cue_sound(cue: str, enabled: bool | None = None) -> None:
+    if not _sound_enabled(enabled):
+        return
     tones = _CUE_TONES.get(cue)
     if not tones or sys.platform != "win32":
         return
@@ -415,30 +432,23 @@ def play_speech_cue(cue: str) -> None:
         pass
 
 
-def play_completion_sound(cue: str) -> None:
-    """Play a non-blocking completion sound ('success' or 'error') on Windows."""
-    tones = _CUE_TONES.get(cue)
-    if not tones or sys.platform != "win32":
-        return
-    try:
-        import winsound
+def play_speech_cue(cue: str, *, enabled: bool | None = None) -> None:
+    """Play a non-blocking audio cue ('start', 'stop', or 'send') on Windows.
 
-        wav_bytes = _CUE_WAV_CACHE.get(cue)
-        if wav_bytes is None:
-            wav_bytes = build_chime_wav_bytes(tones)
-            _CUE_WAV_CACHE[cue] = wav_bytes
+    Pass ``enabled=False`` to run without sound. Setting the
+    ``SHAI_NO_SOUND`` environment variable (see :func:`is_sound_disabled`)
+    also silences playback, even when ``enabled=True``.
+    """
+    _play_cue_sound(cue, enabled=enabled)
 
-        def _play():
-            try:
-                # SND_MEMORY and SND_ASYNC are not a supported/reliable
-                # combination. Run synchronous playback off the Tk thread.
-                winsound.PlaySound(wav_bytes, winsound.SND_MEMORY)
-            except Exception:
-                pass
 
-        threading.Thread(target=_play, daemon=True, name=f"shai-sound-{cue}").start()
-    except Exception:
-        pass
+def play_completion_sound(cue: str, *, enabled: bool | None = None) -> None:
+    """Play a non-blocking completion sound ('success' or 'error') on Windows.
+
+    Accepts the same ``enabled`` parameter and ``SHAI_NO_SOUND`` gate as
+    :func:`play_speech_cue`.
+    """
+    _play_cue_sound(cue, enabled=enabled)
 
 
 def select_speech_backend() -> str:

@@ -783,7 +783,8 @@ class ShaiGuiAppTests(unittest.TestCase):
         fake_winsound = MagicMock()
         fake_winsound.SND_MEMORY = 4
         with patch.object(speech.sys, "platform", "win32"), \
-             patch.dict(sys.modules, {"winsound": fake_winsound}):
+             patch.dict(sys.modules, {"winsound": fake_winsound}), \
+             patch.dict(os.environ, {"SHAI_NO_SOUND": ""}):
             speech.play_speech_cue("start")
             play_mock = fake_winsound.PlaySound
             import time
@@ -879,7 +880,7 @@ class ShaiGuiAppTests(unittest.TestCase):
 
                     # Shortcut starts continuous listening & updates tray/taskbar icon
                     self.assertEqual(app._on_mic_cont_shortcut(), "break")
-                    cue_mock.assert_called_with("start")
+                    cue_mock.assert_called_with("start", enabled=True)
                     self.assertEqual(len(fake_sessions), 1)
                     self.assertTrue(fake_sessions[0].continuous)
                     self.assertEqual(app._speech_mode, "continuous")
@@ -1408,6 +1409,7 @@ class GuiRegressionTests(unittest.TestCase):
 
         with patch.object(speech.sys, "platform", "win32"), \
              patch.dict(sys.modules, {"winsound": fake_winsound}), \
+             patch.dict(os.environ, {"SHAI_NO_SOUND": ""}), \
              patch.object(speech.threading, "Thread", ImmediateThread):
             speech.play_speech_cue("start")
             speech.play_completion_sound("success")

@@ -1818,9 +1818,9 @@ class ShaiGuiApp(GuiBuilderMixin):
                         try:
                             from modules.ui.speech import play_completion_sound
                             if self._turn_had_error and self._sound_cue_error:
-                                play_completion_sound("error")
+                                play_completion_sound("error", enabled=self._sound_cues)
                             elif not self._turn_had_error and self._sound_cue_success:
-                                play_completion_sound("success")
+                                play_completion_sound("success", enabled=self._sound_cues)
                         except Exception:
                             LOGGER.exception("Error playing completion sound")
                     self._turn_had_error = False
@@ -3088,8 +3088,7 @@ class ShaiGuiApp(GuiBuilderMixin):
             self._speech_auto_send_after_id = None
 
     def _play_cue(self, cue: str):
-        if self._sound_cues:
-            play_speech_cue(cue)
+        play_speech_cue(cue, enabled=self._sound_cues)
 
     def _auto_send_continuous_speech(self):
         self._speech_auto_send_after_id = None

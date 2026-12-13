@@ -5,8 +5,22 @@ Run all automated checks from the repository root:
 ```sh
 sh ./run_all_tests.sh
 ```
+`run_all_tests.sh` delegates to `test/run_tests.py` and passes any arguments
+through to it.
 
-`run_all_tests.sh` delegates to `test/run_tests.py`. The runner:
+To run without sound (GUI sound cues and completion sounds stay silent):
+
+```sh
+python test/run_tests.py --no-sound
+# or: sh ./run_all_tests.sh --no-sound
+```
+
+`--no-sound` sets `SHAI_NO_SOUND=1` for the test process and its pytest
+subprocess. The same gate can be set directly in any environment:
+`SHAI_NO_SOUND=1` (also `true`/`yes`/`on`) disables sound playback in
+`modules/ui/speech.py`.
+
+The runner:
 
 1. Discovers and runs every `test/test_*.py` unittest suite.
 2. Runs the same test directory with pytest when pytest is installed.

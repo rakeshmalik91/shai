@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import datetime as dt
 import io
@@ -20,6 +21,32 @@ TEST_DIR = ROOT / "test"
 TEXT_REPORT = TEST_DIR / "test_report.txt"
 JSON_REPORT = TEST_DIR / "test_report.json"
 PYTEST_XML = TEST_DIR / "test_report_pytest.xml"
+
+# Keep in sync with modules.ui.speech.NO_SOUND_ENV_VAR.
+NO_SOUND_ENV_VAR = "SHAI_NO_SOUND"
+_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def parse_args(argv=None):
+    """Parse test-runner arguments."""
+    parser = argparse.ArgumentParser(description="Run the Shai test suite.")
+    parser.add_argument(
+        "--no-sound",
+        action="store_true",
+        help=(
+            "Run without sound: set the SHAI_NO_SOUND=1 environment variable "
+            "so GUI sound cues and completion sounds stay silent. The "
+            "variable is inherited by the pytest subprocess."
+        ),
+    )
+    return parser.parse_args(argv)
+
+
+def apply_no_sound(no_sound: bool) -> bool:
+    """Set ``SHAI_NO_SOUND=1`` when requested; return the effective state."""
+    if no_sound:
+        os.environ[NO_SOUND_ENV_VAR] = "1"
+    return os.environ.get(NO_SOUND_ENV_VAR, "").strip().lower() in _TRUTHY_ENV_VALUES
 
 
 class RecordingResult(unittest.TextTestResult):
@@ -127,13 +154,16 @@ def run_lint_check():
     }
 
 
-def main():
+def main(argv=None):
+    args = parse_args(argv)
+    sound_disabled = apply_no_sound(args.no_sound)
     os.chdir(ROOT)
     started = dt.datetime.now().astimezone()
     sections = []
     print("=== Shai complete test run ===")
     print(f"Started: {started.isoformat()}")
     print(f"Python: {sys.version.split()[0]}")
+    print(f"Sound: {'disabled (--no-sound)' if sound_disabled else 'enabled'}")
 
     print("\n[1/4] unittest discovery...")
     unittest_result = run_unittest()
@@ -172,6 +202,7 @@ def main():
         f"Finished: {finished.isoformat()}",
         f"Duration: {(finished - started).total_seconds():.2f} seconds",
         f"Python: {sys.version.split()[0]}",
+        f"Sound: {'disabled' if sound_disabled else 'enabled'}",
         "",
         "UNITTEST",
         "-" * 72,
@@ -201,6 +232,7 @@ def main():
         "finished_at": finished.isoformat(),
         "duration_seconds": round((finished - started).total_seconds(), 2),
         "python_version": sys.version.split()[0],
+        "sound_disabled": sound_disabled,
         "unittest": {k: v for k, v in unittest_result.items() if k != "output"},
         "pytest": {k: v for k, v in pytest_result.items() if k != "output"},
         "compile": {k: v for k, v in compile_result.items() if k != "output"},
