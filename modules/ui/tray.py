@@ -4,6 +4,8 @@ from __future__ import annotations
 import os
 import pathlib
 import struct
+import subprocess
+import sys
 import threading
 import zlib
 
@@ -569,3 +571,95 @@ class WindowsTrayIcon:
             if hicon:
                 user32.DestroyIcon(hicon)
             user32.UnregisterClassW(class_name, hinstance)
+
+
+def _repo_root() -> pathlib.Path:
+    return pathlib.Path(__file__).resolve().parents[2]
+
+
+def launch_gui_process(gui_script: pathlib.Path | None = None):
+    """Launch ``gui.pyw`` as a child process.
+
+    Returns the ``subprocess.Popen`` handle, or ``None`` when the GUI
+    script does not exist. Uses ``sys.executable`` so a ``pythonw``
+    launcher spawns a windowless ``pythonw`` GUI child.
+    """
+    script = pathlib.Path(gui_script) if gui_script is not None else _repo_root() / "gui.pyw"
+    if not script.is_file():
+        return None
+    return subprocess.Popen([sys.executable, str(script)], cwd=str(script.parent))
+
+
+def _terminate_process(proc, timeout: float = 5.0) -> None:
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+    except Exception:
+        return
+    try:
+        proc.wait(timeout=timeout)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the standalone Shai system-tray launcher (``tray.pyw``).
+
+    Stdlib-only: uses the native Win32 tray icon from this module and
+    never imports a Qt binding, so it works on machines without
+    PySide6/PyQt installed. Clicking the tray icon (or "Open ShAI")
+    launches ``gui.pyw`` once; "Exit" stops the tray and the GUI
+    process it spawned. Returns 0 on clean exit, 1 when the tray is
+    unavailable (non-Windows platform or tray failed to start).
+    """
+    if os.name != "nt":
+        print("Shai system tray is only available on Windows.", file=sys.stderr)
+        return 1
+
+    set_windows_app_id()
+    ico_path, _png_path = ensure_app_icons()
+
+    exit_event = threading.Event()
+    state: dict[str, object] = {"gui_process": None}
+
+    def _show_gui() -> None:
+        proc = state["gui_process"]
+        if proc is not None and proc.poll() is None:
+            return
+        state["gui_process"] = launch_gui_process()
+
+    def _restart_gui() -> None:
+        _terminate_process(state["gui_process"])
+        state["gui_process"] = launch_gui_process()
+
+    def _exit() -> None:
+        exit_event.set()
+
+    tray_icon = WindowsTrayIcon(
+        ico_path,
+        tooltip="ShAI — AI Coding Assistant",
+        on_show=_show_gui,
+        on_toggle_window=_show_gui,
+        on_restart=_restart_gui,
+        on_exit=_exit,
+    )
+    if not tray_icon.start():
+        print("Could not start the Shai system tray icon.", file=sys.stderr)
+        return 1
+
+    try:
+        exit_event.wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        tray_icon.stop()
+        _terminate_process(state["gui_process"])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

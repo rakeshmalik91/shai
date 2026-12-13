@@ -54,6 +54,23 @@
       "supports_structured_output": true,
       "supports_reasoning": true
     },
+    "kilo-free::meta/muse-ember-1.1:free": {
+      "context_window": 1048576,
+      "max_output_tokens": 524288,
+      "supported_input_types": [
+        "text",
+        "image",
+        "file",
+        "audio",
+        "video"
+      ],
+      "supported_output_types": [
+        "text"
+      ],
+      "supports_tools": true,
+      "supports_structured_output": true,
+      "supports_reasoning": true
+    },
     "kilo-free::nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": {
       "context_window": 256000,
       "max_output_tokens": 65536,
