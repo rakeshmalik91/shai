@@ -852,7 +852,13 @@ class ShaiGuiApp(GuiBuilderMixin):
             if not self.transcript.winfo_exists():
                 return None
             target = self.root.winfo_containing(event.x_root, event.y_root) or event.widget
-        except (tk.TclError, AttributeError):
+        except (tk.TclError, AttributeError, KeyError):
+            # winfo_containing() raises KeyError (e.g. 'popdown') when the
+            # pointer is over a Tk-internal widget such as a posted tk.Menu
+            # or ttk.Combobox dropdown: Tk created it, so it is missing from
+            # Python's widget children dict that _nametowidget() walks.
+            # Fall back to event.widget, which is outside the transcript
+            # for such popdowns, so the transcript does not scroll behind them.
             target = getattr(event, "widget", None)
         if self._is_in_transcript_area(target):
             return self._on_child_mousewheel(event)

@@ -154,8 +154,12 @@ class GuiHelpersTests(unittest.TestCase):
             }, path=store_path)
             self.assertTrue(store_path.is_file())
 
+            # load_saved_tokens_into_env lives in gui_tokens and looks up
+            # load_windows_user_env_vars there, so patch it in that module
+            # (patching gui.load_windows_user_env_vars has no effect and lets
+            # real Windows user env vars leak into this test)
             with patch.dict(os.environ, {}, clear=True), \
-                 patch.object(gui, "load_windows_user_env_vars", return_value=[]):
+                 patch("modules.ui.gui_tokens.load_windows_user_env_vars", return_value=[]):
                 loaded = gui.load_saved_tokens_into_env(path=store_path)
                 self.assertEqual(loaded, ["KILO_API_KEY"])
                 self.assertEqual(os.environ.get("KILO_API_KEY"), "kilo-secret")
@@ -334,6 +338,25 @@ class ShaiGuiAppTests(unittest.TestCase):
                      patch.object(app.transcript, "yview_scroll") as scroll_mock:
                     self.assertIsNone(app._on_global_mousewheel(ev_global))
                     scroll_mock.assert_not_called()
+
+                # winfo_containing raises KeyError('popdown') over Tk-internal
+                # popdown widgets (posted tk.Menu / ttk.Combobox dropdowns);
+                # handler must fall back to event.widget instead of propagating
+                ev_popdown = MagicMock()
+                ev_popdown.delta = 120
+                ev_popdown.x_root = 10
+                ev_popdown.y_root = 10
+                ev_popdown.widget = app.input_box
+                with patch.object(app.root, "winfo_containing", side_effect=KeyError("popdown")), \
+                     patch.object(app.transcript, "yview_scroll") as scroll_mock:
+                    self.assertIsNone(app._on_global_mousewheel(ev_popdown))
+                    scroll_mock.assert_not_called()
+                # Fallback still scrolls when event.widget is inside transcript
+                ev_popdown.widget = last_body
+                with patch.object(app.root, "winfo_containing", side_effect=KeyError("popdown")), \
+                     patch.object(app.transcript, "yview_scroll") as scroll_mock:
+                    self.assertEqual(app._on_global_mousewheel(ev_popdown), "break")
+                    scroll_mock.assert_called_once_with(-60, "pixels")
 
                 app._submit_text("/code")
                 self.assertEqual(app._mode, "agent")

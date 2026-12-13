@@ -10,12 +10,18 @@ import socket
 import difflib
 import urllib.parse
 import select
-import termios
+try:
+    import termios
+except ImportError:
+    termios = None
 import threading
 import time
 import random
 import math
-import tty
+try:
+    import tty
+except ImportError:
+    tty = None
 import _thread
 
 from chat import Spinner, extract_anthropic_response
@@ -660,7 +666,7 @@ class CtrlDMonitor:
                 target=self._watch, name="shai-ctrl-d", daemon=True
             )
             self.thread.start()
-        except (AttributeError, OSError, termios.error):
+        except (AttributeError, OSError):
             self._restore()
         return self
 
@@ -683,7 +689,7 @@ class CtrlDMonitor:
                 termios.tcsetattr(
                     self.fd, termios.TCSADRAIN, self.original_settings
                 )
-            except (OSError, termios.error):
+            except (AttributeError, OSError):
                 pass
         self.enabled = False
 
