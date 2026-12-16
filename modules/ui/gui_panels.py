@@ -7,7 +7,6 @@ import sys
 import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
-from modules.engine import agent_runtime as engine
 from modules.ui.gui_theme import THEME
 from modules.ui.popups import is_popups_disabled
 

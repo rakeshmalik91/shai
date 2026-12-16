@@ -485,7 +485,7 @@ class WorktreePanel(tk.Toplevel):
                 else:
                     self.after(0, lambda: self._show_error(f"Failed to unstage {filepath}: {result.stderr}"))
             except Exception as e:
-                self.after(0, lambda: self._show_error(f"Failed to unstage {filepath}: {e}"))
+                self.after(0, lambda message=f"Failed to unstage {filepath}: {e}": self._show_error(message))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -508,7 +508,7 @@ class WorktreePanel(tk.Toplevel):
                 else:
                     self.after(0, lambda: self._show_error(f"Failed to stage all: {result.stderr}"))
             except Exception as e:
-                self.after(0, lambda: self._show_error(f"Failed to stage all: {e}"))
+                self.after(0, lambda message=f"Failed to stage all: {e}": self._show_error(message))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -531,7 +531,7 @@ class WorktreePanel(tk.Toplevel):
                 else:
                     self.after(0, lambda: self._show_error(f"Failed to unstage all: {result.stderr}"))
             except Exception as e:
-                self.after(0, lambda: self._show_error(f"Failed to unstage all: {e}"))
+                self.after(0, lambda message=f"Failed to unstage all: {e}": self._show_error(message))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -554,7 +554,7 @@ class WorktreePanel(tk.Toplevel):
                 else:
                     self.after(0, lambda: self._show_error(f"Failed to stage {filepath}: {result.stderr}"))
             except Exception as e:
-                self.after(0, lambda: self._show_error(f"Failed to stage {filepath}: {e}"))
+                self.after(0, lambda message=f"Failed to stage {filepath}: {e}": self._show_error(message))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -592,7 +592,7 @@ class WorktreePanel(tk.Toplevel):
                 else:
                     self.after(0, lambda: self._show_error(f"Failed to discard {filepath}: {result.stderr}"))
             except Exception as e:
-                self.after(0, lambda: self._show_error(f"Failed to discard {filepath}: {e}"))
+                self.after(0, lambda message=f"Failed to discard {filepath}: {e}": self._show_error(message))
 
         threading.Thread(target=worker, daemon=True).start()
 

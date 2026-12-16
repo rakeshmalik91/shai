@@ -13,7 +13,7 @@ Shai supports OpenRouter, Gemini, Anthropic, OpenAI, Kilo Gateway (all/non-free 
 
 | Requirement | Version | Notes |
 |-------------|---------|-------|
-| Python | 3.9+ | Standard library only; no third-party runtime dependencies |
+| Python | 3.10+ | Standard library only; no third-party runtime dependencies |
 | Git | 2.0+ | Recommended for repository tools (status, diff, commit, push) |
 | API Key | — | For at least one supported provider (OpenRouter, Gemini, Anthropic, OpenAI, Kilo, Ollama) |
 
@@ -22,20 +22,24 @@ Shai supports OpenRouter, Gemini, Anthropic, OpenAI, Kilo Gateway (all/non-free 
 
 ## Setup
 
+Use `python3` on Linux/macOS and `py -3` (or `python`) on Windows below.
+
 ```sh
 # 1. Install optional test dependency (not required for runtime)
 python3 -m pip install -r requirements.txt
 
 # 2. Configure API keys
-cp setup_keys.sample.sh setup_keys.sh
+cp docs/sample.setup_keys.sh setup_keys.sh
 # Edit setup_keys.sh and add your provider key(s)
 
-# 3. Load keys into current shell
+# 3. Load keys into current shell (POSIX; on Windows set the variables in
+#    your shell/profile instead)
 . ./setup_keys.sh
 
-# 4. Optional: configure provider defaults/overrides
-cp shai_config.sample.json shai_config.json
-# Edit shai_config.json as needed
+# 4. Optional: provider defaults live in assets/shai_config.json and
+#    assets/provider_config.json; per-project overrides are created under
+#    <project>/.shai/ on first run. Global GUI state (tokens, workspaces,
+#    tabs) lives in ~/.shai/ — see docs/CONFIGURATION.md.
 ```
 
 Keep `setup_keys.sh` private; it is ignored by Git.
@@ -120,7 +124,9 @@ Press `Ctrl+D` while Shai is processing to cancel the current iteration and retu
 Run the complete test suite from the project root:
 
 ```sh
-sh ./run_all_tests.sh
+sh ./run_all_tests.sh        # Linux/macOS
+run_all_tests.bat            # Windows (cmd): picks py -3 / python / python3
+python test/run_tests.py     # any platform, equivalent direct entry point
 ```
 
 The runner executes unittest discovery, runs pytest as an additional check when

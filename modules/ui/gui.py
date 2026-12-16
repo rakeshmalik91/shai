@@ -1653,85 +1653,6 @@ class ShaiGuiApp(GuiBuilderMixin):
         self.transcript.config(state="disabled")
         self._update_tool_batch_header(batch)
 
-    def _format_tool_batch_header(self, batch: dict) -> str:
-        arrow = "▶" if batch["collapsed"] else "▼"
-        count = batch["count"]
-        noun = "tool call" if count == 1 else "tool calls"
-        err = f", {batch['errors']} error" if batch["errors"] == 1 else (
-            f", {batch['errors']} errors" if batch["errors"] > 1 else ""
-        )
-        return f"{arrow} {count} {noun}{err}\n"
-
-    def _toggle_tool_batch(self, batch_id: int):
-        batch = self._tool_batches.get(batch_id)
-        if not batch:
-            return
-        batch["collapsed"] = not batch["collapsed"]
-        self.transcript.tag_config(batch["body_tag"], elide=batch["collapsed"])
-        self._update_tool_batch_header(batch)
-
-    def _update_tool_batch_header(self, batch: dict):
-        ranges = self.transcript.tag_ranges(batch["header_tag"])
-        if len(ranges) >= 2:
-            self.transcript.config(state="normal")
-            self.transcript.replace(
-                ranges[0],
-                ranges[1],
-                self._format_tool_batch_header(batch),
-                ("tool_header", batch["header_tag"]),
-            )
-            self.transcript.config(state="disabled")
-
-    def _append_tool_event(self, tool_label: str, error: bool = False):
-        tool_label = format_tool_label_for_ui(tool_label)
-        self.transcript.config(state="normal")
-        batch = self._active_tool_batch
-        if batch is None:
-            self._tool_batch_seq += 1
-            batch_id = self._tool_batch_seq
-            header_tag = f"tool_batch_hdr_{batch_id}"
-            body_tag = f"tool_batch_body_{batch_id}"
-            batch = {
-                "id": batch_id,
-                "header_tag": header_tag,
-                "body_tag": body_tag,
-                "count": 0,
-                "errors": 0,
-                "collapsed": False,
-            }
-            self._tool_batches[batch_id] = batch
-            self._active_tool_batch = batch
-
-            self.transcript.tag_config(body_tag, elide=False)
-            self.transcript.tag_bind(
-                header_tag, "<Button-1>", lambda _e, bid=batch_id: self._toggle_tool_batch(bid)
-            )
-            self.transcript.tag_bind(
-                header_tag, "<Enter>", lambda _e: self.transcript.config(cursor="hand2")
-            )
-            self.transcript.tag_bind(
-                header_tag, "<Leave>", lambda _e: self.transcript.config(cursor="")
-            )
-            self.transcript.insert(
-                tk.END, self._format_tool_batch_header(batch), ("tool_header", header_tag)
-            )
-
-        if error:
-            batch["errors"] += 1
-            self._turn_had_error = True
-            line = f"  [Tool] {tool_label} — ERROR\n"
-            line_tag = "error"
-        else:
-            batch["count"] += 1
-            line = f"  [Tool] {tool_label}\n"
-            line_tag = "tool"
-
-        # Keep body lines right after the header (before any trailing text).
-        self.transcript.insert(tk.END, line, (line_tag, batch["body_tag"]))
-        self.transcript.see(tk.END)
-        self.transcript.config(state="disabled")
-        self._update_tool_batch_header(batch)
-
     def _set_busy(self, busy: bool, status_text: str | None = None):
         self._busy = busy
         state = "disabled" if busy else "normal"
@@ -2052,6 +1973,7 @@ class ShaiGuiApp(GuiBuilderMixin):
             self._worktree_panel.lift()
             self._worktree_panel.refresh()
             try:
+                sidebar_width = 320
                 geo = self.root.geometry()
                 import re
                 match = re.match(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)", geo)

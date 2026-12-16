@@ -1,0 +1,33 @@
+[tool.ruff]
+# Conservative, correctness-only lint gate. The codebase predates the
+# exec()-installed engine modules, so style rules (unused imports, import
+# sorting, formatting) are intentionally not enforced yet; see
+# docs/CODE_REVIEW.md. E9/F63/F7/F82 catch syntax errors and undefined or
+# redefined names that would fail at runtime.
+target-version = "py310"
+line-length = 120
+exclude = [
+    ".git",
+    ".shai",
+    ".pytest_cache",
+    "__pycache__",
+    ".venv",
+    "venv",
+]
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82", "F811"]
+
+[tool.ruff.lint.per-file-ignores]
+# agent_runtime intentionally receives its domain functions at import time
+# via _engine_module.install(globals()) from modules/engine/*, so names such
+# as load_config/api_request/read_file are injected dynamically and Ruff
+# cannot see their definitions statically.
+"modules/engine/agent_runtime.py" = ["F821"]
+# The root __init__.py is a lazy compatibility shim delegating to
+# agent_runtime (PEP 562 __getattr__), so F821/F811 do not apply there.
+"__init__.py" = ["F821", "F811"]
+# This test embeds a copy of the agent_runtime source exercised through the
+# same exec-install pattern, so its injected names are likewise invisible
+# to static analysis.
+"test/test_command_approval_storage.py" = ["F821"]

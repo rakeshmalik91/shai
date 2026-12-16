@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Run repository-wide lint checks with Ruff or the stdlib fallback."""
+"""Run repository-wide lint checks with Ruff or the stdlib fallback.
+
+Ruff configuration lives in ``pyproject.toml`` (correctness rules only);
+the dependency-free fallback in ``test/lint_checks.py`` runs when Ruff is
+not installed so ``python run_lint.py`` works on a bare checkout.
+"""
 from __future__ import annotations
 
 import importlib.util
@@ -14,7 +19,6 @@ def main() -> int:
     if importlib.util.find_spec("ruff"):
         command = [
             sys.executable, "-m", "ruff", "check", ".",
-            "--exclude", ".git,.shai,.pytest_cache,__pycache__,.venv,venv",
         ]
         return subprocess.run(command, cwd=ROOT).returncode
     print("Ruff is not installed; running dependency-free repository lint checks.", flush=True)

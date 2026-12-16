@@ -12,6 +12,7 @@ import logging
 import os
 import pathlib
 import shlex
+import subprocess
 import sys
 
 from modules.terminal_style import colorize
@@ -45,6 +46,18 @@ from modules.ui.spinner import Spinner
 from modules.ui.chat_runtime import response_text
 
 LOGGER = get_logger("shai.cli")
+
+
+def clear_terminal() -> None:
+    """Clear the terminal without invoking a shell via os system calls."""
+    if not getattr(sys.stdout, "isatty", lambda: False)():
+        return
+    command = ["cls"] if os.name == "nt" else ["clear"]
+    try:
+        subprocess.run(command, check=False)
+    except OSError:
+        sys.stdout.write("\033[2J\033[H")
+        sys.stdout.flush()
 
 
 def display_os_command_result(result):
@@ -109,7 +122,7 @@ def main() -> int:
     history_store.save(history, provider=engine.PROVIDER, model=engine.MODEL)
 
     # Clear terminal at startup
-    os.system("cls" if os.name == "nt" else "clear")
+    clear_terminal()
 
     print("\n" + colorize("Shai - Coding Agent", "heading"))
     print("Project:", engine.ROOT)
@@ -187,7 +200,7 @@ def main() -> int:
                 LOGGER.info("Conversation history reset")
                 history = [{"role": "system", "content": engine.SYSTEM_PROMPT}]
                 history_store.clear()
-                os.system("cls" if os.name == "nt" else "clear")
+                clear_terminal()
                 print("Conversation history cleared.")
                 continue
 

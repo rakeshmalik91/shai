@@ -1,14 +1,23 @@
 """Unit tests for the Shai Tkinter GUI and .pyw launcher."""
-# Mock termios and tty for Windows compatibility (used by conversation_history and process_control)
-# This MUST be done before any other imports
 import sys
-from unittest.mock import MagicMock
-sys.modules["termios"] = MagicMock()
-sys.modules["tty"] = MagicMock()
+
+if sys.platform == "win32":
+    # Mock termios and tty for Windows compatibility (used by
+    # conversation_history and process_control). Only needed on Windows;
+    # on POSIX the real modules must stay importable.
+    from unittest.mock import MagicMock
+
+    sys.modules.setdefault("termios", MagicMock())
+    sys.modules.setdefault("tty", MagicMock())
 
 import os
-# Set USERPROFILE before importing modules.ui.gui which uses pathlib.Path.home()
-os.environ["USERPROFILE"] = r"C:\Users\rakes"
+import pathlib as _pathlib
+
+# modules.ui.gui resolves pathlib.Path.home() at import time. Point it at the
+# real home directory (portable: USERPROFILE on Windows, HOME elsewhere)
+# without hard-coding any developer's machine or clobbering an explicit value.
+os.environ.setdefault("USERPROFILE", str(_pathlib.Path.home()))
+os.environ.setdefault("HOME", str(_pathlib.Path.home()))
 import pathlib
 import queue
 import re

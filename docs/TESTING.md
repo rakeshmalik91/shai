@@ -44,4 +44,6 @@ additional test pass.
 
 ## Repository-wide lint
 
-Run `python run_lint.py` to lint Python sources across the repository. Install `requirements-dev.txt` to enable Ruff (`ruff check`); otherwise the command runs the dependency-free syntax, whitespace, indentation, and duplicate top-level declaration checks. The complete `python test/run_tests.py` workflow also runs this lint step and records its result in the generated reports.
+Run `python run_lint.py` to lint Python sources across the repository. Install `requirements-dev.txt` to enable Ruff; its correctness-only configuration lives in `pyproject.toml` (`E9/F63/F7/F82/F811`, with a documented ignore for the exec-installed names in `modules/engine/agent_runtime.py`). Without Ruff the command runs the dependency-free syntax, whitespace, indentation, duplicate-declaration and duplicate-method checks in `test/lint_checks.py` (which also covers `.pyw` launchers). The complete `python test/run_tests.py` workflow also runs this lint step and records its result in the generated reports. See `docs/CODE_REVIEW.md` for the review findings behind these gates.
+
+`run_all_tests.sh` (POSIX) and `run_all_tests.bat` (Windows) both locate a Python interpreter (`python3`/`python`/`py -3`) and delegate to the same cross-platform `test/run_tests.py`.
