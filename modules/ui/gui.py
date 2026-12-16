@@ -503,6 +503,7 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
             self.model_var.set(engine.MODEL or "")
         self._refresh_context_meter(force=True)
         self._refresh_task_panel(force=True)
+        self._refresh_autoapprove_btn()
 
     def _refresh_context_meter(self, force: bool = False):
         history = getattr(self, "history", [])
@@ -526,6 +527,35 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
         else:
             self.context_var.set(f"Context: ~{estimated:,} tokens")
             self.context_progress["value"] = 0
+
+    def _toggle_autoapprove(self):
+        """Toggle YES_TO_ALL (auto-approve all tool actions) and persist it."""
+        new_state = not bool(engine.YES_TO_ALL)
+        engine.YES_TO_ALL = new_state
+        try:
+            engine.save_yes_to_all(new_state)
+        except Exception:
+            LOGGER.exception("Could not persist auto-approve setting")
+        self._refresh_autoapprove_btn()
+
+    def _refresh_autoapprove_btn(self):
+        """Update the auto-approve button appearance to match YES_TO_ALL."""
+        btn = getattr(self, "autoapprove_btn", None)
+        if btn is None:
+            return
+        on = bool(engine.YES_TO_ALL)
+        btn.config(
+            text="🔓 All" if on else "🔒",
+            bg=THEME["accent"] if on else THEME["surface_alt"],
+            fg="#11111b" if on else THEME["fg"],
+        )
+        tip = getattr(self, "_autoapprove_tooltip", None)
+        if tip is not None:
+            tip.set_text(
+                "Auto-approve mode: ON — every tool action is allowed without a prompt (click to turn off)"
+                if on
+                else                 "Auto-approve mode: OFF — each tool action asks for approval (click to turn on)"
+            )
 
     def _refresh_task_panel(self, force: bool = False):
         plan = list(getattr(engine, "TASK_PLAN", []) or [])

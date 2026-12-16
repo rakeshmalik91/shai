@@ -347,6 +347,34 @@ actions,
         ToolTip(self.help_btn, "Show available commands")
         self._action_buttons.append(self.help_btn)
 
+        # Auto-approve toggle button (YES_TO_ALL): lets the agent run every
+        # tool action without per-action approval prompts. Off by default.
+        self.autoapprove_var = tk.BooleanVar(value=bool(engine.YES_TO_ALL))
+        self.autoapprove_btn = tk.Button(
+            actions,
+            cursor="hand2",
+            text="🔓 All" if self.autoapprove_var.get() else "🔒",
+            command=self._toggle_autoapprove,
+            bg=THEME["accent"] if self.autoapprove_var.get() else THEME["surface_alt"],
+            fg="#11111b" if self.autoapprove_var.get() else THEME["fg"],
+            activebackground=THEME["button_active"],
+            activeforeground=THEME["fg"],
+            disabledforeground=THEME["muted"],
+            relief="flat",
+            padx=8,
+            pady=4,
+            height=1,
+            font=("Segoe UI", 10, "bold"),
+        )
+        self.autoapprove_btn.pack(side="right", padx=(0, 5))
+        self._autoapprove_tooltip = ToolTip(
+            self.autoapprove_btn,
+            "Auto-approve mode: ON — every tool action is allowed without a prompt"
+            if self.autoapprove_var.get()
+            else "Auto-approve mode: OFF — each tool action asks for approval",
+        )
+        self._action_buttons.append(self.autoapprove_btn)
+
         # Main container for sidebar + content
         self.main_container = tk.Frame(self.root, bg=THEME["bg"])
         self.main_container.pack(fill="both", expand=True)

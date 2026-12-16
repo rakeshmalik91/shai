@@ -75,6 +75,15 @@ History compaction is additionally **token-budgeted**: the char-based `agent_saf
 
 Existing approval defaults and policy remain in `assets/approval_config.json` and are read as the baseline; Shai does not rewrite this file during interactive use. Only differences introduced through interactive approval prompts are stored in `<project-root>/.shai/approval_config.json`. OS-command permissions granted interactively (permanent executable, subcommand, exact-invocation, or allowlist choices) are saved in `<project-root>/.shai/os_command_approvals.json`. Static command allowlists, block rules, and platform policy remain in the shared `assets/command_config.json`. Legacy `approve` and `yes_to_all` values in `assets/shai_config.json` remain supported as a fallback.
 
+### GUI auto-approve (YES_TO_ALL)
+
+The GUI shows a **🔒/🔓 Auto-approve** button beside the `?` help button on the quick action bar. It toggles the legacy `YES_TO_ALL` flag (`approve.all` in `<project-root>/.shai/approval_config.json`):
+
+- **OFF (default)**: every tool action (file edit, OS command, etc.) that requires approval shows a confirmation dialog before running.
+- **ON**: all approval-required actions run without prompting. A short alert chime still plays when an approval would have been asked, so you know an action proceeded.
+
+Clicking the button persists the choice to the active project's `.shai/approval_config.json`, and the flag follows the project root across workspace/tab switches (reloaded by `engine.set_project_root`). The button is disabled while a turn is running so the mode can't be flipped mid-turn.
+
 ## User-home workspaces and open tabs
 
 Independent of any project repository, Shai keeps user-level workspace/tab configuration in **`<user-home>/.shai/workspaces.json`** (`~/.shai/workspaces.json`; set `SHAI_HOME` to relocate the base directory, mainly for tests). It is managed by `modules/workspaces.py` (`WorkspaceStore`) and written atomically after every change:
