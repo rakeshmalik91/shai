@@ -12,7 +12,11 @@ from modules.commands.help import HELP_TEXT
 from modules.provider_selection import PROVIDERS, get_available_models
 from modules.ui.gui_window_utils import center_window
 from modules.ui.popups import is_popups_disabled
-from modules.ui.speech import format_wake_words, normalize_wake_words
+from modules.ui.speech import (
+    format_wake_words,
+    normalize_wake_words,
+    play_speech_cue,
+)
 from modules.ui.gui_tokens import (
     apply_token_env_vars, get_token_env_specs,
     persist_windows_user_env_vars, save_token_store,
@@ -22,10 +26,11 @@ LOGGER = get_logger("shai.gui")
 class GuiInteractionHandler(InteractionHandler):
     """Thread-safe InteractionHandler that prompts via Tkinter modal dialogs."""
 
-    def __init__(self, ui_call, root=None):
+    def __init__(self, ui_call, root=None, sound_enabled=True):
         """ui_call(fn) executes fn on the Tk main thread and returns its result."""
         self._ui_call = ui_call
         self._root = root
+        self._sound_enabled = bool(sound_enabled)
 
     def confirm_action(
         self, prompt: str, category: str | None = None, tool: str | None = None
@@ -33,6 +38,8 @@ class GuiInteractionHandler(InteractionHandler):
         if is_popups_disabled():
             return False
         def _ask():
+            if self._sound_enabled:
+                play_speech_cue("alert", enabled=True)
             dialog = _ChoiceDialog(
                 title="ShAI — Confirm Action",
                 message=prompt.strip(),
@@ -59,6 +66,8 @@ class GuiInteractionHandler(InteractionHandler):
         if is_popups_disabled():
             return False
         def _ask():
+            if self._sound_enabled:
+                play_speech_cue("alert", enabled=True)
             return messagebox.askyesno(
                 "ShAI — Risky Action Confirmation", prompt.strip(), parent=self._root
             )
@@ -86,6 +95,8 @@ class GuiInteractionHandler(InteractionHandler):
         if is_popups_disabled():
             return False
         def _ask():
+            if self._sound_enabled:
+                play_speech_cue("alert", enabled=True)
             return messagebox.askyesno(
                 "ShAI — OS Command Approval",
                 f"Run this exact command?\n\n{preview}",

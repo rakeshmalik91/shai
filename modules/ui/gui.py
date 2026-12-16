@@ -379,7 +379,7 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
         sys.stderr = QueueTextStream(self._event_queue, "error")
 
         init_default_logging(engine.load_config())
-        set_interaction_handler(GuiInteractionHandler(self._run_on_ui_thread, self.root))
+        set_interaction_handler(GuiInteractionHandler(self._run_on_ui_thread, self.root, sound_enabled=self._sound_cues))
         set_external_cancel_event(self._cancel_event)
         engine.STATUS.on_tool_event = self._on_tool_event
         load_saved_tokens_into_env()

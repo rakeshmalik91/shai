@@ -363,6 +363,7 @@ _CUE_TONES: dict[str, tuple[tuple[int, int], ...]] = {
     "send": ((880, 55), (1175, 75)),
     "success": ((523, 80), (659, 80), (784, 80), (1047, 120)),  # C5-E5-G5-C6 ascending
     "error": ((523, 80), (494, 80), (440, 80), (392, 120)),  # C5-B4-A4-G4 descending
+    "alert": ((784, 90), (1047, 90), (1319, 120)),  # G5-C6-E6 ascending triad (attention)
 }
 _CUE_WAV_CACHE: dict[str, bytes] = {}
 
