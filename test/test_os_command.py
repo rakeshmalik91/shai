@@ -330,7 +330,11 @@ class OSCommandTests(unittest.TestCase):
                                     confirm=lambda preview: previews.append(preview) or False,
                                     runner=self.runner)
         self.assertEqual(result["status"], "rejected")
-        self.assertIn("grep -n bird", previews[0])
+        # shlex.quote() wraps paths containing spaces (e.g. Windows Git's
+        # grep.EXE), so match the stable arguments line and the executable
+        # basename instead of a fixed "grep -n bird" substring.
+        self.assertIn("Arguments: -n bird", previews[0])
+        self.assertIn(os.path.basename(_test_which("grep")), previews[0])
         self.assertEqual(len(self.calls), 0)
 
     def test_timeout_is_bounded(self):
