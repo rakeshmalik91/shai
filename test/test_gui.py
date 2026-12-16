@@ -292,7 +292,7 @@ class ShaiGuiAppTests(unittest.TestCase):
                 self.assertEqual(str(app.send_btn.cget("state")), "normal")
                 self.assertEqual(
                     [str(button.cget("state")) for button in app._action_buttons],
-                    ["normal", "normal", "disabled", "normal", "disabled", "disabled"],
+                    ["normal", "disabled", "normal", "disabled", "disabled"],
                 )
                 app._on_stop_clicked()
                 self.assertTrue(app._cancel_event.is_set())
@@ -405,7 +405,7 @@ class ShaiGuiAppTests(unittest.TestCase):
                 self.assertEqual(str(app.send_btn.cget("state")), "normal")
                 self.assertEqual(
                     [str(button.cget("state")) for button in app._action_buttons],
-                    ["normal", "normal", "disabled", "normal", "disabled", "disabled"],
+                    ["normal", "disabled", "normal", "disabled", "disabled"],
                 )
                 app._on_stop_clicked()
                 self.assertTrue(app._cancel_event.is_set())
@@ -1078,7 +1078,7 @@ class ShaiGuiAppTests(unittest.TestCase):
             app = gui.ShaiGuiApp(self.tk_root, enable_tray=False)
             try:
                 self.tk_root.deiconify()
-                app._toggle_worktree_panel()
+                app._toggle_left_panel()
                 self.tk_root.geometry("420x600+0+0")
                 self.tk_root.update()
                 frame_w = app.input_frame.winfo_width()
@@ -1269,8 +1269,8 @@ class ShaiGuiAppTests(unittest.TestCase):
              patch.object(gui, "load_provider_config", return_value={"provider": "openai", "model": "gpt-4o"}):
             app = gui.ShaiGuiApp(self.tk_root, enable_tray=False)
             try:
-                # Show file explorer sidebar
-                app._toggle_file_explorer()
+                # Show left panel sidebar
+                app._toggle_left_panel()
                 self.tk_root.update()
 
                 # Get current geometry
@@ -1282,12 +1282,12 @@ class ShaiGuiAppTests(unittest.TestCase):
                 # Width should be at least 450 (was 420 before)
                 self.assertGreaterEqual(w, 450)
 
-                # Hide file explorer sidebar
-                app._toggle_file_explorer()
+                # Hide left panel sidebar
+                app._toggle_left_panel()
                 self.tk_root.update()
 
-                # Show worktree sidebar
-                app._toggle_worktree_panel()
+                # Show left panel sidebar again
+                app._toggle_left_panel()
                 self.tk_root.update()
 
                 # Get current geometry

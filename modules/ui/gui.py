@@ -438,8 +438,6 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
         for target in (self.root, self.input_box):
             target.bind("<Control-m>", self._on_mic_cont_shortcut)
             target.bind("<Control-M>", self._on_mic_cont_shortcut)
-            target.bind("<Control-e>", self._toggle_file_explorer)
-            target.bind("<Control-E>", self._toggle_file_explorer)
             target.bind("<Control-t>", lambda _e=None: (self._on_new_tab_clicked(), "break")[1])
             target.bind("<Control-T>", lambda _e=None: (self._on_new_tab_clicked(), "break")[1])
             target.bind("<Control-w>", lambda _e=None: (
@@ -448,6 +446,8 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
                 self._close_tab(self._active_tab.id) if self._active_tab else None, "break")[1])
             target.bind("<Control-Shift-A>", lambda _e=None: (self._on_attach_clicked(), "break")[1])
             target.bind("<Control-Shift-a>", lambda _e=None: (self._on_attach_clicked(), "break")[1])
+            target.bind("<Control-e>", lambda _e=None: (self._toggle_left_panel(), "break")[1])
+            target.bind("<Control-E>", lambda _e=None: (self._toggle_left_panel(), "break")[1])
         self._poll_after_id = self.root.after(50, self._poll_events)
         self.root.after_idle(self._focus_input)
         self._set_speech_state(self._speech_mode)
@@ -1829,8 +1829,7 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
         # Allow opening help even while busy
         self.help_btn.config(state="normal")
         # Allow file explorer and worktree even while busy
-        self.file_explorer_btn.config(state="normal")
-        self.worktree_btn.config(state="normal")
+        self.left_panel_btn.config(state="normal")
         # Update worktree sidebar commit/push buttons if panel is open
         if hasattr(self, "_worktree_sidebar") and self._worktree_sidebar is not None:
             self._worktree_sidebar.set_action_buttons_state(state)
@@ -2034,16 +2033,21 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
         except tk.TclError:
             pass
 
-    def _toggle_file_explorer(self):
-        """Toggle the file explorer panel (left sidebar)."""
+    def _toggle_left_panel(self):
+        """Toggle the left sidebar panel (Files / Worktree) open or closed."""
         sidebar_width = 320
-        if self._sidebar_visible and self._sidebar_mode == "files":
+        if self._sidebar_visible:
+            # Stop/close the active panel (cancels auto-refresh timers etc.)
+            panel = getattr(self, "_file_explorer", None) or getattr(self, "_worktree_sidebar", None)
+            if panel is not None:
+                try:
+                    panel.close()
+                except Exception:
+                    pass
             # Hide sidebar - shrink from left, keep right edge fixed
             self.sidebar_frame.pack_forget()
             self._sidebar_visible = False
-            self._sidebar_mode = None
             self._update_root_minsize_for_sidebar()
-            self.file_explorer_btn.config(text="📁 Files")
             try:
                 geo = self.root.geometry()
                 import re
@@ -2056,114 +2060,70 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
             except Exception:
                 pass
         else:
-            # If worktree panel is open, switch to files (no geometry change needed)
-            if self._sidebar_visible and self._sidebar_mode == "worktree":
-                # Just swap content, sidebar stays packed
-                self._hide_worktree_panel()
-                self._sidebar_mode = "files"
-                self._update_root_minsize_for_sidebar()
-                self.file_explorer_btn.config(text="📁 Files ✓")
-                self.worktree_btn.config(text="🌳 Worktree")
-                # Clear any existing widgets in sidebar
-                for widget in self.sidebar_frame.winfo_children():
-                    widget.destroy()
-                # Create FileExplorer
-                self._file_explorer = FileExplorer(self.sidebar_frame, self)
-                self._file_explorer.pack(fill="both", expand=True)
-            else:
-                # Show sidebar for first time - expand to left, keep right edge fixed
-                try:
-                    geo = self.root.geometry()
-                    import re
-                    match = re.match(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)", geo)
-                    if match:
-                        w, h, x, y = map(int, match.groups())
-                        new_w = w + sidebar_width
-                        new_x = x - sidebar_width  # Move left edge to keep right edge fixed
-                        self.root.geometry(f"{new_w}x{h}+{new_x}+{y}")
-                except Exception:
-                    pass
-                self.sidebar_frame.pack(side="left", fill="y", before=self.content_frame)
-                self._sidebar_visible = True
-                self._sidebar_mode = "files"
-                self._update_root_minsize_for_sidebar()
-                self.file_explorer_btn.config(text="📁 Files ✓")
-                self.worktree_btn.config(text="🌳 Worktree")
-                # Clear any existing widgets in sidebar
-                for widget in self.sidebar_frame.winfo_children():
-                    widget.destroy()
-                # Create FileExplorer
-                self._file_explorer = FileExplorer(self.sidebar_frame, self)
-                self._file_explorer.pack(fill="both", expand=True)
-
-    def _hide_worktree_panel(self):
-        """Hide the worktree panel and clean up."""
-        if self._worktree_sidebar is not None:
-            self._worktree_sidebar.close()
-            self._worktree_sidebar = None
-        self.worktree_btn.config(text="🌳 Worktree")
-
-    def _toggle_worktree_panel(self):
-        """Toggle the worktree panel (left sidebar, mutually exclusive with file explorer)."""
-        sidebar_width = 320
-        if self._sidebar_visible and self._sidebar_mode == "worktree":
-            # Hide sidebar
-            self.sidebar_frame.pack_forget()
-            self._sidebar_visible = False
-            self._sidebar_mode = None
-            self._update_root_minsize_for_sidebar()
-            self._hide_worktree_panel()
+            # Show sidebar - expand to left, keep right edge fixed
             try:
                 geo = self.root.geometry()
                 import re
                 match = re.match(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)", geo)
                 if match:
                     w, h, x, y = map(int, match.groups())
-                    new_w = max(450, w - sidebar_width)
-                    new_x = x + sidebar_width  # Move right edge to stay fixed
+                    new_w = w + sidebar_width
+                    new_x = x - sidebar_width  # Move left edge to keep right edge fixed
                     self.root.geometry(f"{new_w}x{h}+{new_x}+{y}")
             except Exception:
                 pass
-        else:
-            # If file explorer is open, switch to worktree (no geometry change needed)
-            if self._sidebar_visible and self._sidebar_mode == "files":
-                # Just swap content, sidebar stays packed
-                for widget in self.sidebar_frame.winfo_children():
-                    widget.destroy()
-                if hasattr(self, "_file_explorer") and self._file_explorer:
-                    self._file_explorer.pack_forget()
-                self._sidebar_mode = "worktree"
-                self._update_root_minsize_for_sidebar()
-                self.worktree_btn.config(text="🌳 Worktree ✓")
-                self.file_explorer_btn.config(text="📁 Files")
-                # Create WorktreeSidebarPanel
-                self._worktree_sidebar = WorktreeSidebarPanel(self.sidebar_frame, self)
-                self._worktree_sidebar.pack(fill="both", expand=True)
+            self.sidebar_frame.pack(side="left", fill="y", before=self.content_frame)
+            self._sidebar_visible = True
+            self._sidebar_mode = self._sidebar_mode or "worktree"
+            self._update_root_minsize_for_sidebar()
+            self._refresh_sidebar_mode_buttons()
+            # Clear existing widgets in sidebar content
+            for widget in self.sidebar_content.winfo_children():
+                widget.destroy()
+            if self._sidebar_mode == "files":
+                self._file_explorer = FileExplorer(self.sidebar_content, self)
+                self._file_explorer.pack(fill="both", expand=True)
             else:
-                # Show sidebar for first time - expand to left, keep right edge fixed
+                self._worktree_sidebar = WorktreeSidebarPanel(self.sidebar_content, self)
+                self._worktree_sidebar.pack(fill="both", expand=True)
+
+    def _refresh_sidebar_mode_buttons(self):
+        """Highlight the active Files/Worktree mode button in the left panel header."""
+        files_btn = getattr(self, "sidebar_files_btn", None)
+        worktree_btn = getattr(self, "sidebar_worktree_btn", None)
+        if files_btn is None or worktree_btn is None:
+            return
+        if self._sidebar_mode == "files":
+            files_btn.config(bg=THEME["accent"], fg="#11111b")
+            worktree_btn.config(bg=THEME["surface_alt"], fg=THEME["fg"])
+        else:
+            worktree_btn.config(bg=THEME["accent"], fg="#11111b")
+            files_btn.config(bg=THEME["surface_alt"], fg=THEME["fg"])
+
+    def _set_sidebar_mode(self, mode: str):
+        """Switch the left panel content between Files and Worktree."""
+        if mode not in ("files", "worktree") or mode == self._sidebar_mode:
+            return
+        self._sidebar_mode = mode
+        # Close the active panel (cancels auto-refresh timers etc.)
+        for attr in ("_file_explorer", "_worktree_sidebar"):
+            panel = getattr(self, attr, None)
+            if panel is not None:
                 try:
-                    geo = self.root.geometry()
-                    import re
-                    match = re.match(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)", geo)
-                    if match:
-                        w, h, x, y = map(int, match.groups())
-                        new_w = w + sidebar_width
-                        new_x = x - sidebar_width  # Move left edge to keep right edge fixed
-                        self.root.geometry(f"{new_w}x{h}+{new_x}+{y}")
+                    panel.close()
                 except Exception:
                     pass
-                self.sidebar_frame.pack(side="left", fill="y", before=self.content_frame)
-                self._sidebar_visible = True
-                self._sidebar_mode = "worktree"
-                self._update_root_minsize_for_sidebar()
-                self.worktree_btn.config(text="🌳 Worktree ✓")
-                self.file_explorer_btn.config(text="📁 Files")
-                # Clear any existing widgets in sidebar
-                for widget in self.sidebar_frame.winfo_children():
-                    widget.destroy()
-                # Create WorktreeSidebarPanel
-                self._worktree_sidebar = WorktreeSidebarPanel(self.sidebar_frame, self)
-                self._worktree_sidebar.pack(fill="both", expand=True)
+                setattr(self, attr, None)
+        self._refresh_sidebar_mode_buttons()
+        # Clear content and create the new panel
+        for widget in self.sidebar_content.winfo_children():
+            widget.destroy()
+        if mode == "files":
+            self._file_explorer = FileExplorer(self.sidebar_content, self)
+            self._file_explorer.pack(fill="both", expand=True)
+        else:
+            self._worktree_sidebar = WorktreeSidebarPanel(self.sidebar_content, self)
+            self._worktree_sidebar.pack(fill="both", expand=True)
 
     def _open_worktree_panel(self):
         """Open the Git worktree panel in a separate window."""
@@ -3162,19 +3122,16 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
             self.sidebar_frame.pack(side="left", fill="y", before=self.content_frame)
             # Force layout update so sidebar is visible when window first appears
             self.root.update_idletasks()
-            # Clear any existing widgets in sidebar
-            for widget in self.sidebar_frame.winfo_children():
+            self._refresh_sidebar_mode_buttons()
+            # Clear existing widgets in sidebar content (header stays intact)
+            for widget in self.sidebar_content.winfo_children():
                 widget.destroy()
             if self._sidebar_mode == "files":
-                self._file_explorer = FileExplorer(self.sidebar_frame, self)
+                self._file_explorer = FileExplorer(self.sidebar_content, self)
                 self._file_explorer.pack(fill="both", expand=True)
-                self.file_explorer_btn.config(text="📁 Files ✓")
-                self.worktree_btn.config(text="🌳 Worktree")
             elif self._sidebar_mode == "worktree":
-                self._worktree_sidebar = WorktreeSidebarPanel(self.sidebar_frame, self)
+                self._worktree_sidebar = WorktreeSidebarPanel(self.sidebar_content, self)
                 self._worktree_sidebar.pack(fill="both", expand=True)
-                self.worktree_btn.config(text="🌳 Worktree ✓")
-                self.file_explorer_btn.config(text="📁 Files")
         # Restored-visible sidebar keeps the 450px main-area minimum.
         self._update_root_minsize_for_sidebar()
 

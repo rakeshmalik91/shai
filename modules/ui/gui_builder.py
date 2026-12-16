@@ -267,12 +267,12 @@ class GuiBuilderMixin:
         actions.pack(fill="x")
         self._action_buttons: list[tk.Button] = []
 
-        # File Explorer toggle button (moved to actions bar, before worktree)
-        self.file_explorer_btn = tk.Button(
+        # Left panel toggle button - icon only, opens/closes the Files/Worktree sidebar.
+        self.left_panel_btn = tk.Button(
             actions,
             cursor="hand2",
-            text="📁 Files",
-            command=self._toggle_file_explorer,
+            text="🗄",
+            command=self._toggle_left_panel,
             bg=THEME["surface_alt"],
             fg=THEME["accent"],
             activebackground=THEME["button_active"],
@@ -284,28 +284,9 @@ class GuiBuilderMixin:
             height=1,
             font=("Segoe UI", 10, "bold"),
         )
-        self._action_buttons.append(self.file_explorer_btn)
-        self.file_explorer_btn.pack(side="left", padx=(0, 5))
-
-        # Worktree button - toggles left sidebar panel
-        self.worktree_btn = tk.Button(
-actions,
-            cursor="hand2",
-            text="🌳 Worktree",
-            command=self._toggle_worktree_panel,
-            bg=THEME["surface_alt"],
-            fg=THEME["accent"],
-            activebackground=THEME["button_active"],
-            activeforeground=THEME["fg"],
-            disabledforeground=THEME["muted"],
-            relief="flat",
-            padx=8,
-            pady=4,
-            height=1,
-            font=("Segoe UI", 10, "bold"),
-        )
-        self.worktree_btn.pack(side="left", padx=(0, 5))
-        self._action_buttons.append(self.worktree_btn)
+        self._action_buttons.append(self.left_panel_btn)
+        self.left_panel_btn.pack(side="left", padx=(0, 5))
+        ToolTip(self.left_panel_btn, "Toggle left panel (Files / Worktree)")
 
         reset_btn = tk.Button(
             actions,
@@ -413,6 +394,52 @@ actions,
         self.sidebar_frame.pack(side="left", fill="y")
         self.sidebar_frame.pack_propagate(False)  # Maintain width
         self.sidebar_frame.pack_forget()  # Hide initially
+
+        # Sidebar header with Files/Worktree mode switcher
+        self.sidebar_header = tk.Frame(self.sidebar_frame, bg=THEME["surface_alt"])
+        self.sidebar_header.pack(fill="x")
+
+        self.sidebar_files_btn = tk.Button(
+            self.sidebar_header,
+            cursor="hand2",
+            text="📁",
+            command=lambda: self._set_sidebar_mode("files"),
+            bg=THEME["surface_alt"],
+            fg=THEME["accent"],
+            activebackground=THEME["button_active"],
+            activeforeground=THEME["fg"],
+            disabledforeground=THEME["muted"],
+            relief="flat",
+            padx=8,
+            pady=3,
+            height=1,
+            font=("Segoe UI Emoji", 11),
+        )
+        self.sidebar_files_btn.pack(side="left")
+        ToolTip(self.sidebar_files_btn, "Files panel")
+
+        self.sidebar_worktree_btn = tk.Button(
+            self.sidebar_header,
+            cursor="hand2",
+            text="🌳",
+            command=lambda: self._set_sidebar_mode("worktree"),
+            bg=THEME["surface_alt"],
+            fg=THEME["accent"],
+            activebackground=THEME["button_active"],
+            activeforeground=THEME["fg"],
+            disabledforeground=THEME["muted"],
+            relief="flat",
+            padx=8,
+            pady=3,
+            height=1,
+            font=("Segoe UI Emoji", 11),
+        )
+        self.sidebar_worktree_btn.pack(side="left")
+        ToolTip(self.sidebar_worktree_btn, "Worktree panel")
+
+        # Sidebar content container (holds FileExplorer or WorktreeSidebarPanel)
+        self.sidebar_content = tk.Frame(self.sidebar_frame, bg=THEME["surface"])
+        self.sidebar_content.pack(fill="both", expand=True)
 
         # Right main content area
         self.content_frame = tk.Frame(self.main_container, bg=THEME["bg"])

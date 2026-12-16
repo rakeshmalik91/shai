@@ -141,8 +141,7 @@ class GuiTabTests(unittest.TestCase):
             "new_tab_btn": app.new_tab_btn.winfo_height(),
             "close_tab_btn": app.close_tab_btn.winfo_height(),
             "workspace_menu_btn": app.workspace_menu_btn.winfo_height(),
-            "file_explorer_btn": app.file_explorer_btn.winfo_height(),
-            "worktree_btn": app.worktree_btn.winfo_height(),
+            "left_panel_btn": app.left_panel_btn.winfo_height(),
         }
         spread = max(heights.values()) - min(heights.values())
         self.assertLessEqual(spread, 4, heights)
@@ -183,19 +182,18 @@ class GuiTabTests(unittest.TestCase):
         def hide_sidebar():
             if not app._sidebar_visible:
                 return
-            toggle = app._toggle_file_explorer if app._sidebar_mode == "files" else app._toggle_worktree_panel
-            toggle()
+            app._toggle_left_panel()
             self.tk_root.update_idletasks()
 
         hide_sidebar()
         self.assertEqual(app.root.minsize()[0], 450)
-        app._toggle_file_explorer()
+        app._toggle_left_panel()
         self.tk_root.update_idletasks()
         self.assertGreaterEqual(app.root.minsize()[0], 770)
-        app._toggle_file_explorer()
+        app._toggle_left_panel()
         self.tk_root.update_idletasks()
         self.assertEqual(app.root.minsize()[0], 450)
-        app._toggle_worktree_panel()
+        app._toggle_left_panel()
         self.tk_root.update_idletasks()
         self.assertGreaterEqual(app.root.minsize()[0], 770)
 
@@ -317,7 +315,11 @@ class GuiTabTests(unittest.TestCase):
         app = self._make_app()
         self.tk_root.deiconify()
         self.tk_root.update_idletasks()
-        app._toggle_file_explorer()
+        # Sidebar is restored visible in worktree mode by default; close it,
+        # then open it in files mode.
+        app._sidebar_visible = False
+        app._sidebar_mode = "files"
+        app._toggle_left_panel()
         self.tk_root.update_idletasks()
         explorer = app._file_explorer
         self.assertTrue(
@@ -346,7 +348,7 @@ class GuiTabTests(unittest.TestCase):
         # Startup restores the sidebar (worktree by default); only toggle
         # it on when it is not already showing.
         if getattr(app, "_worktree_sidebar", None) is None:
-            app._toggle_worktree_panel()
+            app._toggle_left_panel()
             self.tk_root.update_idletasks()
         panel = app._worktree_sidebar
         self.assertIsNotNone(panel)
