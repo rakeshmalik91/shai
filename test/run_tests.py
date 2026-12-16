@@ -68,6 +68,26 @@ def apply_no_popups(no_popups: bool) -> bool:
     return os.environ.get(NO_POPUPS_ENV_VAR, "").strip().lower() in _TRUTHY_ENV_VALUES
 
 
+def normalize_temp_env() -> None:
+    """Point TMP/TEMP/TMPDIR at the resolved (long) temp directory.
+
+    GitHub's Windows runners use the 8.3 short form (``RUNNER~1``) while
+    product code resolves paths to the long form; normalizing here (the
+    pytest subprocess inherits the environment) keeps TemporaryDirectory
+    paths comparable under CI. Mirrors test/conftest.py for the unittest
+    stage, which does not load conftest.
+    """
+    import tempfile
+
+    try:
+        resolved = str(Path(tempfile.gettempdir()).resolve())
+    except (OSError, RuntimeError):
+        return
+    for var in ("TMPDIR", "TEMP", "TMP"):
+        os.environ[var] = resolved
+    tempfile.tempdir = resolved  # gettempdir() caches its first result
+
+
 class RecordingResult(unittest.TextTestResult):
     """TextTestResult with structured outcome details."""
 
@@ -175,6 +195,7 @@ def run_lint_check():
 
 def main(argv=None):
     args = parse_args(argv)
+    normalize_temp_env()
     sound_disabled = apply_no_sound(args.no_sound)
     popups_disabled = apply_no_popups(args.no_popups)
     os.chdir(ROOT)

@@ -60,7 +60,7 @@ jobs:
           sudo apt-get install -y python3-tk xvfb
       - name: Run test suite (Linux, virtual display)
         if: runner.os == 'Linux'
-        run: xvfb-run -a python -m pytest -q
+        run: xvfb-run -a python -m pytest -q --timeout=120
       - name: Run test suite
         if: runner.os != 'Linux'
-        run: python -m pytest -q
+        run: python -m pytest -q --timeout=120

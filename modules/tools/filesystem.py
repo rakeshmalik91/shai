@@ -24,10 +24,10 @@ def list_files(path="."):
     entries = []
     for entry in sorted(target.iterdir()):
         try:
-            relative = entry.relative_to(common.ROOT).as_posix()
+            relative = entry.relative_to(common._resolved_root()).as_posix()
             require_access(relative, "view")
             # Do not expose symlink targets outside the project.
-            entry.resolve().relative_to(common.ROOT)
+            entry.resolve().relative_to(common._resolved_root())
         except (ValueError, ProjectAccessDenied):
             continue
         entries.append(relative + ("/" if entry.is_dir() else ""))
@@ -76,7 +76,7 @@ def search_files(query, path="."):
         return "Path does not exist."
     results = []
     if target.is_file():
-        files = [target] if _allowed(target.relative_to(common.ROOT).as_posix()) else []
+        files = [target] if _allowed(target.relative_to(common._resolved_root()).as_posix()) else []
     else:
         files = []
         for directory, dirnames, filenames in __import__("os").walk(str(target), followlinks=False):
@@ -84,13 +84,13 @@ def search_files(query, path="."):
             kept = []
             for name in dirnames:
                 child = current / name
-                rel = child.relative_to(common.ROOT).as_posix()
+                rel = child.relative_to(common._resolved_root()).as_posix()
                 if _allowed(rel) and not child.is_symlink():
                     kept.append(name)
             dirnames[:] = kept
             for name in filenames:
                 child = current / name
-                if _allowed(child.relative_to(common.ROOT).as_posix()):
+                if _allowed(child.relative_to(common._resolved_root()).as_posix()):
                     files.append(child)
     for file_path in files:
         try:
@@ -99,7 +99,7 @@ def search_files(query, path="."):
             continue
         for i, line in enumerate(text.splitlines(), 1):
             if str(query).lower() in line.lower():
-                results.append("{}:{}: {}".format(file_path.relative_to(common.ROOT).as_posix(), i, line.strip()))
+                results.append("{}:{}: {}".format(file_path.relative_to(common._resolved_root()).as_posix(), i, line.strip()))
                 if len(results) >= 100:
                     return "\\n".join(results) + "\\n... (truncated at 100 results)"
     return "\\n".join(results) if results else "No matches found."

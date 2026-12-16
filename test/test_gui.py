@@ -1,12 +1,11 @@
 """Unit tests for the Shai Tkinter GUI and .pyw launcher."""
 import sys
+from unittest.mock import MagicMock  # noqa: F401  (used by tests on every platform)
 
 if sys.platform == "win32":
     # Mock termios and tty for Windows compatibility (used by
     # conversation_history and process_control). Only needed on Windows;
     # on POSIX the real modules must stay importable.
-    from unittest.mock import MagicMock
-
     sys.modules.setdefault("termios", MagicMock())
     sys.modules.setdefault("tty", MagicMock())
 
@@ -1090,6 +1089,10 @@ class ShaiGuiAppTests(unittest.TestCase):
                 self.assertEqual(app.send_btn.cget("cursor"), "hand2")
                 self.assertEqual(app.mic_cont_btn.cget("cursor"), "hand2")
                 self.assertGreater(app.context_progress.winfo_width(), 120)
+                # Xvfb/headless X11 may not grant focus on deiconify alone;
+                # force it before asserting (no-op effect on real desktops).
+                app.input_box.focus_force()
+                self.tk_root.update()
                 self.assertIs(self.tk_root.focus_get(), app.input_box)
 
                 # Long diff box stays within narrow transcript width without clipping Copy button

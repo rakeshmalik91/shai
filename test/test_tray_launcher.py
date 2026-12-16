@@ -114,6 +114,11 @@ class TrayMainTests(unittest.TestCase):
             self.assertEqual(tray.main(), 1)
         icon_cls.assert_not_called()
 
+    @unittest.skipUnless(
+        sys.platform == "win32",
+        "simulates the nt platform (pathlib.Path under a patched os.name "
+        "cannot instantiate WindowsPath on POSIX hosts)",
+    )
     def test_main_returns_1_when_tray_fails_to_start(self):
         icon_cls, instance = self._fake_tray_icon_class()
         instance.start.return_value = False
@@ -128,6 +133,7 @@ class TrayMainTests(unittest.TestCase):
         instance.start.assert_called_once_with()
         instance.stop.assert_not_called()
 
+    @unittest.skipUnless(sys.platform == "win32", "simulates the nt platform; see above")
     def test_main_click_launches_gui_once_and_exit_cleans_up(self):
         proc = MagicMock(name="gui_proc")
         proc.poll.return_value = None

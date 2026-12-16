@@ -9,8 +9,14 @@
 - **Test matrix**: Ubuntu, Windows and macOS × Python 3.10, 3.11 and 3.12,
   running `python -m pytest -q` with `SHAI_NO_SOUND=1` and
   `SHAI_NO_POPUPS=1`. Linux GUI tests run under `xvfb-run` with Tk installed;
-  if no Tk display is available (e.g. a headless macOS runner), the GUI test
-  modules are skipped rather than failing collection. Multi-platform CLI
+  GUI test modules are skipped when no Tk display is available, and always
+  on macOS CI (headless runners have no reliable Aqua/Tk session and GUI
+  tests can hang there; GUI coverage runs on Windows and Linux+Xvfb). A
+  per-test timeout (`--timeout=120`, via `pytest-timeout`) turns any
+  remaining hang into a failure with a stack trace instead of a stalled job. The test harness also normalizes `TMP`/`TEMP`/`TMPDIR` to
+  the resolved long form (GitHub's Windows runners use the 8.3 short form,
+  which otherwise never compares equal to resolved product paths).
+  Multi-platform CLI
   behavior (scripted REPL input, platform-specific terminal clearing,
   entrypoint import smoke test) is covered by `test/test_cli_platform.py`
   on every OS in the matrix.
