@@ -354,6 +354,29 @@ class GuiTabTests(unittest.TestCase):
         app._new_tab(self.other)
         panel.refresh.assert_called_once()
 
+    def test_overflow_retry_compacts_and_retries(self):
+        app = self._make_app()
+        tab = app._active_tab
+        tab.history.append({"role": "user", "content": "x" * 5000})
+        overflow = gui.engine.APIRequestError(
+            "API error 400: the prompt is longer than the context length "
+            "currently available to the model",
+            status_code=400,
+        )
+        calls = []
+
+        def flaky(history):
+            calls.append(len(history))
+            if len(calls) == 1:
+                raise overflow
+            return {"ok": True}
+
+        result = app._call_with_overflow_retry(tab, flaky)
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(len(calls), 2)
+        queued = [item for item in app._event_queue.queue if item[0] == "output"]
+        self.assertTrue(any("compacted history and retrying" in str(i[1]) for i in queued))
+
     def test_queue_text_stream_tags_worker_tab_events(self):
         q = queue.Queue()
         stream = gui.QueueTextStream(q, tag="system")

@@ -64,7 +64,8 @@ from modules.file_change_display import print_change_preview
 from modules.live_status import STATUS
 from modules.context_meter import (
     estimate_messages_tokens, get_context_window, format_context_status,
-    log_and_display_usage
+    log_and_display_usage, resolve_context_limit, history_char_budget,
+    is_context_overflow_error
 )
 from modules.agent_safeguards import (
     bound_tool_result, compact_conversation_history, validate_tool_arguments,

@@ -5,6 +5,8 @@ usage is taken from provider response metadata whenever it is supplied.
 """
 import json
 import math
+import urllib.error
+import urllib.request
 
 
 def estimate_text_tokens(text):
@@ -51,6 +53,122 @@ def get_context_window(provider, model, config=None):
         if isinstance(value, int) and not isinstance(value, bool) and value > 0:
             return value
     return None
+
+
+# ---------------------------------------------------------------------------
+# Local Ollama context resolution
+#
+# Ollama loads models with a small default context (num_ctx=4096) regardless
+# of the model's native maximum (e.g. qwen3.5:4b advertises 262144), and its
+# OpenAI-compatible endpoint ignores num_ctx entirely - prompts then fail
+# with HTTP 400 "the prompt is longer than the context length...". The
+# native /api/chat endpoint honors options.num_ctx, so the engine sends
+# Ollama requests there (see modules/engine/provider_api.py) with a num_ctx
+# resolved as: explicit user config > model maximum from /api/show (capped)
+# > Ollama's 4096 default.
+# ---------------------------------------------------------------------------
+
+OLLAMA_DEFAULT_NUM_CTX = 4096
+OLLAMA_DEFAULT_NUM_CTX_CAP = 32768
+_OLLAMA_CONTEXT_CACHE: dict = {}
+
+
+def ollama_native_base_url(base_url=None) -> str:
+    base = str(base_url or "http://127.0.0.1:11434/v1").rstrip("/")
+    if base.endswith("/v1"):
+        base = base[: -len("/v1")].rstrip("/")
+    return base
+
+
+def fetch_ollama_context_length(model, base_url=None, timeout=5):
+    """Return the model's native context length from ``/api/show`` (cached)."""
+    if not model:
+        return None
+    base = ollama_native_base_url(base_url)
+    cache_key = (base, model)
+    if cache_key in _OLLAMA_CONTEXT_CACHE:
+        return _OLLAMA_CONTEXT_CACHE[cache_key]
+    fetched = None
+    try:
+        request = urllib.request.Request(
+            base + "/api/show",
+            data=json.dumps({"model": model}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            info = json.loads(response.read().decode("utf-8"))
+        for key, value in (info.get("model_info") or {}).items():
+            if key.endswith("context_length") and isinstance(value, int) and value > 0:
+                fetched = value
+                break
+    except Exception:
+        fetched = None
+    _OLLAMA_CONTEXT_CACHE[cache_key] = fetched
+    return fetched
+
+
+def resolve_context_limit(provider, model, config=None, ollama_base_url=None):
+    """Effective context limit for prompt budgeting (and Ollama num_ctx).
+
+    User-configured limits win. For Ollama without one, fall back to the
+    model's native maximum capped at 32768 (allocating a 262k KV cache by
+    default would exhaust memory), else Ollama's 4096 default. Other
+    providers return their configured limit or ``None`` when unknown.
+    """
+    configured = get_context_window(provider, model, config)
+    if configured:
+        return configured
+    if provider != "ollama":
+        return None
+    fetched = fetch_ollama_context_length(model, ollama_base_url)
+    if fetched:
+        return max(1024, min(int(fetched), OLLAMA_DEFAULT_NUM_CTX_CAP))
+    return OLLAMA_DEFAULT_NUM_CTX
+
+
+def prompt_token_budget(context_limit, reserve_output_tokens=None):
+    """Tokens available for the prompt inside ``context_limit``."""
+    if not context_limit:
+        return None
+    if reserve_output_tokens is None:
+        reserve_output_tokens = min(4096, max(512, int(context_limit) // 4))
+    return max(256, int(context_limit) - int(reserve_output_tokens))
+
+
+def history_char_budget(context_limit, safeguards_max_chars):
+    """Char budget for history compaction derived from a token limit.
+
+    The estimator counts ~4 UTF-8 bytes per token, so bytes >= chars;
+    3.2 chars/token keeps the estimate inside the token budget even for
+    multibyte text while staying close for ASCII code/conversation.
+    """
+    safeguards_max_chars = int(safeguards_max_chars)
+    budget_tokens = prompt_token_budget(context_limit)
+    if budget_tokens is None:
+        return safeguards_max_chars
+    return min(safeguards_max_chars, int(budget_tokens * 3.2))
+
+
+_CONTEXT_OVERFLOW_MARKERS = (
+    "context length",
+    "context_length",
+    "context window",
+    "prompt is longer",
+    "prompt is too long",
+    "maximum context",
+    "too many tokens",
+    "exceeds the maximum",
+    "input length exceeds",
+    "max_model_len",
+    "context_length_exceeded",
+)
+
+
+def is_context_overflow_error(error) -> bool:
+    """True when a provider error says the prompt exceeds the context."""
+    text = str(error or "").lower()
+    return any(marker in text for marker in _CONTEXT_OVERFLOW_MARKERS)
 
 
 def extract_usage(response, provider_format=None):

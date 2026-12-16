@@ -46,7 +46,8 @@ from modules.conversation_history import (
 from modules.agent_safeguards import compact_conversation_history
 from modules.context_meter import (
     estimate_messages_tokens, get_context_window, format_context_status,
-    log_and_display_usage
+    history_char_budget, log_and_display_usage, resolve_context_limit,
+    ollama_native_base_url
 )
 from modules.tools import (
     configure_root as configure_tools_root, safe_path, list_files, read_file,
@@ -245,6 +246,38 @@ def choose_model(models, preferred=None):
         print("Invalid selection. Enter a number from the list.")
 
 
+def _ollama_native_to_openai(parsed):
+    """Normalize a native /api/chat response to the choices shape."""
+    native_message = parsed.get("message") or {}
+    tool_calls = []
+    for call in native_message.get("tool_calls") or []:
+        fn = call.get("function") or {}
+        arguments = fn.get("arguments")
+        if not isinstance(arguments, str):
+            arguments = json.dumps(arguments or {})
+        tool_calls.append({
+            "id": call.get("id") or "",
+            "type": "function",
+            "function": {"name": fn.get("name", ""), "arguments": arguments},
+        })
+    message = {"role": "assistant", "content": native_message.get("content") or ""}
+    if tool_calls:
+        message["tool_calls"] = tool_calls
+    prompt_tokens = parsed.get("prompt_eval_count") or 0
+    completion_tokens = parsed.get("eval_count") or 0
+    return {
+        "choices": [{
+            "message": message,
+            "finish_reason": "tool_calls" if tool_calls else "stop",
+        }],
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+        },
+    }
+
+
 def api_request(history, provider, model, task_role="chat"):
     global _INACTIVE_MODEL_ROUTE
     previous_inactive_route = _INACTIVE_MODEL_ROUTE
@@ -270,6 +303,32 @@ def api_request(history, provider, model, task_role="chat"):
             }
             if supports_tools:
                 body["tools"] = FUNCTIONS_READ_ONLY
+        elif selected_provider == "ollama":
+            # Native endpoint: the OpenAI-compatible endpoint ignores
+            # num_ctx, so local models stay stuck at Ollama's 4096-token
+            # default and long prompts fail with HTTP 400.
+            base_url = get_provider_config(selected_provider).get("base_url")
+            num_ctx = int(resolve_context_limit(
+                selected_provider, selected_model, load_config(),
+                ollama_native_base_url(base_url),
+            ))
+            body = {
+                "model": selected_model,
+                "messages": history,
+                "stream": False,
+                "options": {
+                    "temperature": 0.2,
+                    "num_ctx": num_ctx,
+                    "num_predict": min(8192, num_ctx),
+                },
+            }
+            if supports_tools:
+                body["tools"] = FUNCTIONS_READ_ONLY
+            parsed = request_json(
+                ollama_native_base_url(base_url) + "/api/chat", key,
+                selected_provider, body,
+            )
+            return _ollama_native_to_openai(parsed)
         else:
             body = {"model": selected_model, "messages": history}
             if selected_provider == "openai":
@@ -486,7 +545,7 @@ def main():
                 return value
             history = compact_conversation_history(
                 history,
-                max_chars=history_limit("max_history_chars", 90000),
+                max_chars=history_char_budget(resolve_context_limit(provider, model, load_config()), history_limit("max_history_chars", 90000)),
                 max_tool_result_chars=history_limit("max_tool_result_chars", 8000),
                 keep_recent_turns=history_limit("keep_recent_turns", 4),
                 max_recent_tool_cycles=history_limit("max_recent_tool_cycles", 6)

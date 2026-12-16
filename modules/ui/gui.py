@@ -28,7 +28,10 @@ from modules.context_meter import (
     estimate_messages_tokens,
     format_context_status,
     get_context_window,
+    history_char_budget,
+    is_context_overflow_error,
     log_and_display_usage,
+    resolve_context_limit,
 )
 from modules.conversation_history import ConversationHistory
 from modules.engine import agent_runtime as engine
@@ -2816,15 +2819,65 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
             val = safeguards.get(key, default)
             return default if isinstance(val, bool) or not isinstance(val, int) or val < 1 else val
 
+        # Bound by the model's effective context (e.g. Ollama's resolved
+        # num_ctx) as well as the char-based safeguards: a 90k-char budget
+        # is ~22k tokens, far beyond a local model's context window.
+        budget_limit = resolve_context_limit(
+            engine.PROVIDER, engine.MODEL, engine.load_config()
+        )
         current = tab.history if tab is not None else self.history
         compacted = compact_conversation_history(
             current,
-            max_chars=_limit("max_history_chars", 90000),
+            max_chars=history_char_budget(
+                budget_limit, _limit("max_history_chars", 90000)
+            ),
             max_tool_result_chars=_limit("max_tool_result_chars", 8000),
             keep_recent_turns=_limit("keep_recent_turns", 4),
             max_recent_tool_cycles=_limit("max_recent_tool_cycles", 6),
         )
         self._set_tab_history(tab, compacted)
+
+    def _call_with_overflow_retry(self, tab, call_fn):
+        """Call the provider, compacting harder and retrying on overflow.
+
+        ``call_fn(history)`` receives the tab's current history list each
+        attempt; on a context-length error the history is compacted to a
+        progressively smaller budget (to 3 retries) before re-raising.
+        """
+        safeguards = engine.load_config().get("agent_safeguards", {})
+
+        def _limit(key, default):
+            val = safeguards.get(key, default)
+            return default if isinstance(val, bool) or not isinstance(val, int) or val < 1 else val
+
+        budget = history_char_budget(
+            resolve_context_limit(engine.PROVIDER, engine.MODEL, engine.load_config()),
+            _limit("max_history_chars", 90000),
+        )
+        attempt = 0
+        while True:
+            current = tab.history if tab is not None else self.history
+            try:
+                return call_fn(current)
+            except Exception as exc:
+                if attempt >= 3 or not is_context_overflow_error(exc):
+                    raise
+                attempt += 1
+                budget = max(4000, int(budget * 0.6))
+                compacted = compact_conversation_history(
+                    current,
+                    max_chars=budget,
+                    max_tool_result_chars=_limit("max_tool_result_chars", 8000),
+                    keep_recent_turns=_limit("keep_recent_turns", 4),
+                    max_recent_tool_cycles=_limit("max_recent_tool_cycles", 6),
+                )
+                self._set_tab_history(tab, compacted)
+                self._put_for_tab(
+                    tab,
+                    "output",
+                    f"\n[Shai] Prompt exceeds the model context; compacted history and retrying ({attempt}/3).\n",
+                    "warning",
+                )
 
     def _run_ask_turn(self, user_text: str, tab=None):
         tab = self._resolve_tab(tab)
@@ -2845,7 +2898,10 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
         context_status = format_context_status(estimated_tokens, context_limit)
         self._put_for_tab(tab, "output", f"[ShAI] {context_status}\n", "system")
 
-        response = engine.api_request_for_role(history, "chat")
+        response = self._call_with_overflow_retry(
+            tab, lambda h: engine.api_request_for_role(h, "chat")
+        )
+        history = tab.history if tab is not None else self.history
         log_and_display_usage(
             LOGGER, response, get_provider_config(eff_provider)["format"],
             estimated_tokens, context_limit
@@ -2875,7 +2931,10 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
         context_status = format_context_status(estimated_tokens, context_limit)
         self._put_for_tab(tab, "output", f"[ShAI] {context_status}\n", "system")
 
-        response = engine.api_request_for_role(history, "orchestrator")
+        response = self._call_with_overflow_retry(
+            tab, lambda h: engine.api_request_for_role(h, "orchestrator")
+        )
+        history = tab.history if tab is not None else self.history
         log_and_display_usage(
             LOGGER, response, get_provider_config(eff_provider)["format"],
             estimated_tokens, context_limit
@@ -2931,7 +2990,10 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
                     "role": "tool", "tool_call_id": call_id, "content": tool_content
                 })
 
-            response = engine.api_request_for_role(history, "orchestrator")
+            response = self._call_with_overflow_retry(
+                tab, lambda h: engine.api_request_for_role(h, "orchestrator")
+            )
+            history = tab.history if tab is not None else self.history
             log_and_display_usage(
                 LOGGER, response, get_provider_config(eff_provider)["format"],
                 estimate_messages_tokens(history), context_limit

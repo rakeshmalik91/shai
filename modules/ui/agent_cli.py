@@ -41,7 +41,7 @@ from modules.workspaces import WorkspaceStore
 from modules.agent_safeguards import compact_conversation_history
 from modules.context_meter import (
     estimate_messages_tokens, get_context_window, format_context_status,
-    log_and_display_usage
+    history_char_budget, log_and_display_usage, resolve_context_limit
 )
 from modules.ui.spinner import Spinner
 from modules.ui.chat_runtime import response_text
@@ -345,7 +345,7 @@ def main() -> int:
                             return default if isinstance(val, bool) or not isinstance(val, int) or val < 1 else val
                         history = compact_conversation_history(
                             history,
-                            max_chars=history_limit("max_history_chars", 90000),
+                            max_chars=history_char_budget(resolve_context_limit(engine.PROVIDER, engine.MODEL, engine.load_config()), history_limit("max_history_chars", 90000)),
                             max_tool_result_chars=history_limit("max_tool_result_chars", 8000),
                             keep_recent_turns=history_limit("keep_recent_turns", 4),
                             max_recent_tool_cycles=history_limit("max_recent_tool_cycles", 6)
@@ -388,7 +388,7 @@ def main() -> int:
                             return default if isinstance(val, bool) or not isinstance(val, int) or val < 1 else val
                         history = compact_conversation_history(
                             history,
-                            max_chars=history_limit("max_history_chars", 90000),
+                            max_chars=history_char_budget(resolve_context_limit(engine.PROVIDER, engine.MODEL, engine.load_config()), history_limit("max_history_chars", 90000)),
                             max_tool_result_chars=history_limit("max_tool_result_chars", 8000),
                             keep_recent_turns=history_limit("keep_recent_turns", 4),
                             max_recent_tool_cycles=history_limit("max_recent_tool_cycles", 6)

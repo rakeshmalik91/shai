@@ -61,6 +61,16 @@ file is absent.
 Runtime configuration loaders merge the split files for consumers that need a unified view. The default provider/model is defined by `default.provider` and `default.model` in `assets/model_routing.json`; the selected project's `.shai/model_routing.json` can override those values and also holds task-role routes. On startup, legacy selections from `provider_model.json` or top-level `provider`/`model` keys in `assets/shai_config.json` are migrated into the project's `model_routing.json` default, and the obsolete selection file is removed. Legacy `assets/model_config.json` is still moved to `.shai/model_config.json`. Discovered model capabilities and user overrides remain in `.shai/model_config.json`; provider endpoint and authentication overrides remain in `assets/provider_config.json`.
 
 
+## Local Ollama context length
+
+Ollama loads models with a small default context (`num_ctx=4096`) no matter how large the model's native window is (for example `qwen3.5:4b` advertises 262,144 tokens), and its OpenAI-compatible endpoint ignores `num_ctx` — prompts then fail with HTTP 400, "the prompt is longer than the context length currently available to the model". To avoid this, Shai talks to Ollama's **native** `/api/chat` endpoint and resolves `num_ctx` in this order (`modules/context_meter.py: resolve_context_limit`):
+
+1. An explicit `context_window` for the model in `.shai/model_config.json` (set via the `/model` dialog's context-limit field) — honored as-is.
+2. The model's native maximum from Ollama's `/api/show` (`model_info.*.context_length`), **capped at 32,768** so a 262k-capable model doesn't allocate a huge KV cache by default.
+3. Ollama's 4096-token default when the model metadata can't be fetched.
+
+History compaction is additionally **token-budgeted**: the char-based `agent_safeguards.max_history_chars` budget is capped by the resolved context (`history_char_budget`: context minus an output reserve, at 3.2 chars/token) in agent, Ask and Read-Only turns across the GUI, agent CLI and chat CLI, so prompts are compacted to fit *before* the request. If a provider still returns a context-overflow error (estimates can drift from real tokenizers), the turn compacts harder and retries up to 3 times instead of failing. `num_predict` is capped at the resolved `num_ctx` so the old flat `max_tokens=8192` can no longer exceed a small context window by itself.
+
 ## Interactive CLI approvals
 
 Existing approval defaults and policy remain in `assets/approval_config.json` and are read as the baseline; Shai does not rewrite this file during interactive use. Only differences introduced through interactive approval prompts are stored in `<project-root>/.shai/approval_config.json`. OS-command permissions granted interactively (permanent executable, subcommand, exact-invocation, or allowlist choices) are saved in `<project-root>/.shai/os_command_approvals.json`. Static command allowlists, block rules, and platform policy remain in the shared `assets/command_config.json`. Legacy `approve` and `yes_to_all` values in `assets/shai_config.json` remain supported as a fallback.
