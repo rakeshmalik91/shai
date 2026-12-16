@@ -664,7 +664,7 @@ class ShaiGuiAppTests(unittest.TestCase):
             expected_x = max(0, (dialog.winfo_screenwidth() - 600) // 2)
             expected_y = max(0, (dialog.winfo_screenheight() - 380) // 2)
             self.assertTrue(dialog.geometry().endswith(f"+{expected_x}+{expected_y}"))
-            self.assertEqual(set(dialog._tab_frames), {"gui", "tokens"})
+            self.assertEqual(set(dialog._tab_frames), {"gui", "tokens", "ollama"})
             self.assertEqual(dialog._active_tab, "gui")
             dialog._select_tab("tokens")
             self.assertEqual(dialog._active_tab, "tokens")
@@ -691,6 +691,8 @@ class ShaiGuiAppTests(unittest.TestCase):
                 "sound_cue_error": True,
                 "disable_listening": False,
                 "wake_words": ["Jarvis", "Hey Jarvis"],
+                "ollama_auto_start": True,
+                "ollama_models_dir": "",
             })
             # Saving GUI-only changes must not report token updates
             self.assertIsNone(dialog.saved_vars)
@@ -717,6 +719,83 @@ class ShaiGuiAppTests(unittest.TestCase):
         finally:
             if dialog.winfo_exists():
                 dialog.destroy()
+
+    def test_settings_ollama_tab_shares_manager_and_download_banner(self):
+        with patch.object(gui, "initialize_provider", return_value=("openai", "gpt-4o")), \
+             patch.object(gui, "load_provider_config", return_value={"provider": "openai", "model": "gpt-4o"}):
+            app = gui.ShaiGuiApp(self.tk_root, enable_tray=False)
+            try:
+                fake_mgr = MagicMock()
+                fake_mgr.is_running.return_value = False
+                fake_mgr.list_models.return_value = []
+                app._ollama_manager = fake_mgr
+
+                dialog = gui.SettingsDialog(self.tk_root, app=app)
+                try:
+                    self.assertIs(dialog._ollama_get_manager(), fake_mgr)
+                    dialog._ollama_show_download_binary()
+                    self.assertIsNotNone(dialog._ollama_download_banner)
+                    self.assertIs(
+                        dialog._ollama_download_banner.master,
+                        dialog._tab_frames["ollama"],
+                    )
+                    # Simulate two concurrent active model downloads and verify
+                    # closing Settings does not cancel them and reopening renders both in the model list.
+                    fake_thread1 = MagicMock()
+                    fake_thread1.is_alive.return_value = True
+                    fake_thread2 = MagicMock()
+                    fake_thread2.is_alive.return_value = True
+                    ev1 = gui.threading.Event()
+                    ev2 = gui.threading.Event()
+                    app._ollama_dl_state["models"] = {
+                        "qwen3.5:4b": {
+                            "thread": fake_thread1,
+                            "cancel_event": ev1,
+                            "pct": 42.0,
+                            "text": "downloading  (42.0 / 100.0 MB)",
+                        },
+                        "llama3.2:3b": {
+                            "thread": fake_thread2,
+                            "cancel_event": ev2,
+                            "pct": 15.0,
+                            "text": "downloading  (15.0 / 100.0 MB)",
+                        },
+                    }
+                    dialog._on_cancel()
+                    self.assertFalse(ev1.is_set())
+                    self.assertFalse(ev2.is_set())
+                    self.assertIsNone(app._ollama_dl_state["dialog"])
+
+                    dialog2 = gui.SettingsDialog(self.tk_root, app=app)
+                    try:
+                        self.assertIs(app._ollama_dl_state["dialog"], dialog2)
+                        dialog2._ollama_refresh_done(True, [])
+                        self.assertEqual(
+                            set(dialog2._ollama_dl_row_widgets.keys()),
+                            {"qwen3.5:4b", "llama3.2:3b"},
+                        )
+                        pbar1, status_var1 = dialog2._ollama_dl_row_widgets["qwen3.5:4b"]
+                        self.assertEqual(float(pbar1["value"]), 42.0)
+                        self.assertEqual(status_var1.get(), "downloading  (42.0 / 100.0 MB)")
+                        self.assertEqual(dialog2._ollama_dl_btn.cget("text"), "Download")
+                    finally:
+                        if dialog2.winfo_exists():
+                            dialog2.destroy()
+                finally:
+                    if dialog.winfo_exists():
+                        dialog.destroy()
+
+                app._exit_app()
+                self.assertTrue(ev1.is_set())
+                self.assertTrue(ev2.is_set())
+                fake_mgr.stop.assert_called_once_with()
+            except Exception:
+                try:
+                    if app.root.winfo_exists():
+                        app._on_close()
+                except tk.TclError:
+                    pass
+                raise
 
     def test_tooltip_flips_above_widget_near_bottom_work_area(self):
         btn = tk.Button(self.tk_root, text="Mic")

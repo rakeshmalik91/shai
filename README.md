@@ -157,6 +157,7 @@ automatically when installed.
 - [Testing and test reports](docs/TESTING.md)
 - [Future tools roadmap](docs/plans/TOOLS.md)
 - [Remaining model-routing work](docs/plans/MODEL_ROUTING_PLAN.md)
+- [Bundling Ollama & model downloads](docs/plans/OLLAMA_BUNDLING.md)
 - [shai_command reference](docs/SHAI_COMMAND.md)
 - [os_command reference](docs/OS_COMMAND.md)
 - [Execution-flow refactoring plan](docs/plans/EXECUTION_FLOW_ARCHITECTURE.md)

@@ -40,6 +40,13 @@ from modules.engine.process_control import IterationInterrupted, set_external_ca
 from modules.ui.popups import is_popups_disabled
 from modules.logging_config import get_logger, init_default_logging
 from modules.model_routing import resolve_model as resolve_routed_model
+from modules.ollama_manager import (
+    DEFAULT_BASE_URL,
+    DEFAULT_MODELS_DIR,
+    OllamaManager,
+    download_ollama_binary,
+    resolve_ollama_binary,
+)
 from modules.provider_selection import (
     PROVIDERS,
     get_available_models,
@@ -372,6 +379,18 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
         self._wake_word_enabled = bool(enable_wake_word) and sys.platform == "win32"
         self._wake_session: WakeWordSession | None = None
 
+        # Ollama bundling config (persisted in ~/.shai/app_state.json).
+        self._ollama_auto_start = True
+        self._ollama_models_dir = ""
+        self._ollama_manager: OllamaManager | None = None
+        self._ollama_dl_state: dict = {
+            "models": {},
+            "binary_thread": None,
+            "binary_pct": 0.0,
+            "binary_text": "",
+            "dialog": None,
+        }
+
         # Redirect stdout/stderr so print() and pythonw.exe work seamlessly.
         self._orig_stdout = sys.stdout
         self._orig_stderr = sys.stderr
@@ -428,6 +447,12 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
         )
         self._render_loaded_history()
         if preload_models and engine.PROVIDER in PROVIDERS:
+            if (
+                engine.PROVIDER == "ollama"
+                and self._ollama_auto_start
+                and resolve_ollama_binary("auto") is not None
+            ):
+                threading.Thread(target=self._auto_start_ollama_worker, daemon=True).start()
             self._load_models_for_provider_async(
                 engine.PROVIDER, auto_select_first=False, quiet=True
             )
@@ -2360,6 +2385,49 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
         self._append_output(
             f"\n[ShAI] Switched to: {engine.PROVIDER} / {engine.MODEL}\n", "system"
         )
+        # When switching to ollama with no binary or no models, open the
+        # settings Ollama tab so the user can download the runtime/model.
+        if new_provider == "ollama" and not engine_locked:
+            self._ollama_maybe_redirect_to_settings()
+
+    def _get_ollama_manager(self) -> OllamaManager:
+        """Return the app-wide OllamaManager instance, keeping models_dir in sync."""
+        models_dir = (self._ollama_models_dir or "").strip() or None
+        if self._ollama_manager is None:
+            self._ollama_manager = OllamaManager(
+                base_url=DEFAULT_BASE_URL,
+                models_dir=models_dir,
+                runtime_mode="auto",
+            )
+        else:
+            self._ollama_manager.models_dir = (
+                pathlib.Path(models_dir).expanduser() if models_dir else DEFAULT_MODELS_DIR
+            )
+        return self._ollama_manager
+
+    def _auto_start_ollama_worker(self):
+        try:
+            self._get_ollama_manager().start()
+        except Exception:
+            LOGGER.exception("Ollama auto-start failed")
+
+    def _ollama_maybe_redirect_to_settings(self):
+        """If ollama binary or models are missing, open settings on the Ollama tab."""
+        if resolve_ollama_binary("auto") is None:
+            self.root.after(0, lambda: self._open_settings_dialog("ollama"))
+            return
+
+        def _worker():
+            mgr = self._get_ollama_manager()
+            running = mgr.is_running()
+            models = mgr.list_models() if running else []
+            self.root.after(0, lambda: self._ollama_redirect_done(models))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _ollama_redirect_done(self, models: list):
+        if not models:
+            self.root.after(0, lambda: self._open_settings_dialog("ollama"))
 
     def _choose_model_dialog(self):
         dialog = ModelPickerDialog(self.root, engine.PROVIDER, engine.MODEL)
@@ -2372,7 +2440,7 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
             return
         self._apply_provider_model(*dialog.selected)
 
-    def _open_settings_dialog(self):
+    def _open_settings_dialog(self, initial_tab: str | None = None):
         dialog = SettingsDialog(
             self.root,
             gui_settings={
@@ -2386,9 +2454,14 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
                 "sound_cue_error": self._sound_cue_error,
                 "disable_listening": self._disable_listening,
                 "wake_words": list(self._wake_words),
+                "ollama_auto_start": self._ollama_auto_start,
+                "ollama_models_dir": self._ollama_models_dir,
             },
             geometry_state=self._settings_geometry,
+            app=self,
         )
+        if initial_tab:
+            dialog._select_tab(initial_tab)
         self._modal_dialog_open = True
         try:
             self.root.wait_window(dialog)
@@ -2425,6 +2498,8 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
                 self._stop_wake_word_listening()
                 self._start_wake_word_listening()
             self._apply_always_on_top()
+            self._ollama_auto_start = bool(dialog.saved_gui_settings.get("ollama_auto_start", True))
+            self._ollama_models_dir = dialog.saved_gui_settings.get("ollama_models_dir") or ""
             state_dirty = True
         if state_dirty:
             self._save_current_gui_state()
@@ -2433,6 +2508,15 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
             self._append_output(
                 f"\n[ShAI] Updated environment tokens. Active: {configured}\n", "system"
             )
+        if engine.PROVIDER == "ollama":
+            try:
+                self._load_models_for_provider_async("ollama", auto_select_first=True)
+            except Exception:
+                pass
+            try:
+                self._refresh_context_meter(force=True)
+            except Exception:
+                pass
 
     def _on_enter_key(self, event):
         if event.state & 0x1:  # Shift+Enter -> newline
@@ -3096,6 +3180,10 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
         self._sound_cue_error = saved.get("sound_cue_error", True) is not False
         self._disable_listening = saved.get("disable_listening") is True
         self._wake_words = normalize_wake_words(saved.get("wake_words"))
+        self._ollama_auto_start = saved.get("ollama_auto_start", True) is not False
+        self._ollama_models_dir = saved.get("ollama_models_dir") or ""
+        if not isinstance(self._ollama_models_dir, str):
+            self._ollama_models_dir = str(self._ollama_models_dir)
         saved_settings_geo = saved.get("settings_geometry")
         self._settings_geometry = saved_settings_geo if isinstance(saved_settings_geo, dict) else None
         self._sidebar_visible = saved.get("sidebar_visible", True) is not False
@@ -3179,6 +3267,8 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
                 "settings_geometry": self._settings_geometry,
                 "sidebar_visible": self._sidebar_visible,
                 "sidebar_mode": self._sidebar_mode,
+                "ollama_auto_start": bool(getattr(self, "_ollama_auto_start", True)),
+                "ollama_models_dir": getattr(self, "_ollama_models_dir", "") or "",
             })
             if hasattr(self, "history_store") and hasattr(self, "history"):
                 self.history_store.save(
@@ -3652,6 +3742,17 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
         set_external_cancel_event(None)
         if getattr(engine.STATUS, "on_tool_event", None) == self._on_tool_event:
             engine.STATUS.on_tool_event = None
+        if getattr(self, "_ollama_dl_state", None) is not None:
+            for entry in list(self._ollama_dl_state.get("models", {}).values()):
+                try:
+                    entry["cancel_event"].set()
+                except Exception:
+                    pass
+        if getattr(self, "_ollama_manager", None) is not None:
+            try:
+                self._ollama_manager.stop()
+            except Exception:
+                LOGGER.exception("Failed to stop Ollama server on exit")
         if self._tray is not None:
             self._tray.stop()
             self._tray = None

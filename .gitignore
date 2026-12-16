@@ -262,3 +262,6 @@ test/test_report_pytest.xml
 .shai/history.json
 .shai/shai_backups/
 .shai/task.json
+
+# Bundled Ollama binary (fetched during CI/release packaging, never committed).
+runtime/

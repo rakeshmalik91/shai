@@ -1,9 +1,20 @@
 """Dialogs and interaction adapters for the Shai desktop GUI."""
 from __future__ import annotations
+import json
 import os
+import pathlib
 import threading
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
+from modules.ollama_manager import (
+    DEFAULT_BASE_URL,
+    DEFAULT_MODELS_DIR,
+    OLLAMA_EXE,
+    OllamaManager,
+    _default_manager,
+    download_ollama_binary,
+    resolve_ollama_binary,
+)
 from modules.ui.gui_theme import THEME
 from modules.logging_config import get_logger
 from modules.engine import agent_runtime as engine
@@ -22,6 +33,7 @@ from modules.ui.gui_tokens import (
     persist_windows_user_env_vars, save_token_store,
 )
 LOGGER = get_logger("shai.gui")
+_OLLAMA_FALLBACK_DL_STATE: dict | None = None
 
 class GuiInteractionHandler(InteractionHandler):
     """Thread-safe InteractionHandler that prompts via Tkinter modal dialogs."""
@@ -504,15 +516,17 @@ class SettingsDialog(tk.Toplevel):
         parent,
         gui_settings: dict | None = None,
         geometry_state: dict | None = None,
+        app=None,
     ):
         super().__init__(parent)
         self.title("ShAI — Settings")
         self.configure(bg=THEME["bg"])
-        self.geometry("600x380")
-        self.minsize(500, 320)
+        self.geometry("700x520")
+        self.minsize(600, 400)
         self.saved_vars: list[str] | None = None
         self.saved_gui_settings: dict | None = None
         self.saved_geometry: dict | None = None
+        self._app = app
         if is_popups_disabled():
             self.destroy()
             return
@@ -536,7 +550,7 @@ class SettingsDialog(tk.Toplevel):
         self._tab_frames: dict[str, tk.Frame] = {}
         self._active_tab = "gui"
 
-        for tab_key, tab_label in (("gui", "GUI"), ("tokens", "Tokens")):
+        for tab_key, tab_label in (("gui", "GUI"), ("tokens", "Tokens"), ("ollama", "Ollama")):
             btn = tk.Button(
                 sidebar,
                 cursor="hand2",
@@ -686,6 +700,244 @@ class SettingsDialog(tk.Toplevel):
 
         form.columnconfigure(1, weight=1)
 
+        # Tab 3: Ollama runtime & model management
+        ollama_tab = tk.Frame(self._content_frame, bg=THEME["bg"])
+        self._tab_frames["ollama"] = ollama_tab
+
+        self._ollama_auto_start_var = tk.BooleanVar(value=bool(cfg.get("ollama_auto_start", True)))
+        self._ollama_models_dir_var = tk.StringVar(value=str(cfg.get("ollama_models_dir", "") or ""))
+
+        header = tk.Frame(ollama_tab, bg=THEME["bg"])
+        header.pack(fill="x", pady=(0, 10))
+        tk.Label(
+            header,
+            text="Ollama Runtime",
+            bg=THEME["bg"],
+            fg=THEME["fg"],
+            font=("Segoe UI", 11, "bold"),
+            anchor="w",
+        ).pack(side="left")
+        self._ollama_refresh_btn = tk.Button(
+            header,
+            cursor="hand2",
+            text="Refresh",
+            command=self._ollama_refresh,
+            bg=THEME["button_bg"],
+            fg=THEME["fg"],
+            relief="flat",
+            padx=8,
+            pady=2,
+            font=("Segoe UI", 9),
+        )
+        self._ollama_refresh_btn.pack(side="right")
+
+        # ---- Runtime bar ----
+        runtime_bar = tk.Frame(ollama_tab, bg=THEME["surface_alt"], padx=10, pady=6)
+        runtime_bar.pack(fill="x", pady=(0, 4))
+
+        self._ollama_status_var = tk.StringVar(value="Ollama Runtime: ● Stopped")
+        self._ollama_status_label_widget = tk.Label(
+            runtime_bar,
+            textvariable=self._ollama_status_var,
+            bg=THEME["surface_alt"],
+            fg=THEME["fg"],
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        )
+        self._ollama_status_label_widget.pack(side="left")
+
+        self._ollama_toggle_btn = tk.Button(
+            runtime_bar,
+            cursor="hand2",
+            text="Start",
+            command=self._ollama_toggle,
+            bg=THEME["button_bg"],
+            fg=THEME["fg"],
+            relief="flat",
+            padx=10,
+            pady=3,
+            font=("Segoe UI", 9),
+        )
+        self._ollama_toggle_btn.pack(side="right", padx=(6, 0))
+        tk.Checkbutton(
+            runtime_bar,
+            cursor="hand2",
+            text="Auto-start on launch",
+            variable=self._ollama_auto_start_var,
+            bg=THEME["surface_alt"],
+            fg=THEME["fg"],
+            selectcolor=THEME["surface"],
+            activebackground=THEME["surface_alt"],
+            activeforeground=THEME["fg"],
+            anchor="w",
+            font=("Segoe UI", 8),
+        ).pack(side="right")
+
+        self._ollama_status_text_var = tk.StringVar(value="")
+        self._ollama_status_text_label = tk.Label(
+            ollama_tab,
+            textvariable=self._ollama_status_text_var,
+            bg=THEME["bg"],
+            fg=THEME["muted"],
+            font=("Segoe UI", 8),
+            anchor="w",
+            justify="left",
+        )
+
+        # ---- Models folder ----
+        folder_row = tk.Frame(ollama_tab, bg=THEME["bg"])
+        self._ollama_folder_row = folder_row
+        folder_row.pack(fill="x", pady=(2, 2))
+        tk.Label(
+            folder_row,
+            text="Models folder:",
+            bg=THEME["bg"],
+            fg=THEME["fg"],
+            font=("Segoe UI", 9),
+            anchor="w",
+        ).pack(side="left")
+        self._ollama_models_entry = tk.Entry(
+            folder_row,
+            textvariable=self._ollama_models_dir_var,
+            bg=THEME["surface"],
+            fg=THEME["fg"],
+            insertbackground=THEME["fg"],
+            relief="flat",
+            font=("Consolas", 9),
+        )
+        self._ollama_models_entry.pack(side="left", fill="x", expand=True, padx=(6, 6), ipady=3)
+        tk.Button(
+            folder_row,
+            cursor="hand2",
+            text="Browse",
+            command=self._ollama_browse_models_dir,
+            bg=THEME["button_bg"],
+            fg=THEME["fg"],
+            relief="flat",
+            padx=8,
+            pady=3,
+            font=("Segoe UI", 8),
+        ).pack(side="right")
+        tk.Label(
+            ollama_tab,
+            text="Defaults to ~/.shai/ollama/models when empty. Models persist across ShAI upgrades.",
+            bg=THEME["bg"],
+            fg=THEME["muted"],
+            font=("Segoe UI", 7),
+            anchor="w",
+            justify="left",
+        ).pack(fill="x", pady=(0, 8))
+
+        # ---- Installed models ----
+        list_lbl = tk.Frame(ollama_tab, bg=THEME["bg"])
+        list_lbl.pack(fill="x", pady=(0, 2))
+        tk.Label(
+            list_lbl,
+            text="Installed Models",
+            bg=THEME["bg"],
+            fg=THEME["fg"],
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        ).pack(side="left")
+        tk.Button(
+            list_lbl,
+            cursor="hand2",
+            text="Refresh",
+            command=self._ollama_refresh,
+            bg=THEME["button_bg"],
+            fg=THEME["fg"],
+            relief="flat",
+            padx=6,
+            pady=1,
+            font=("Segoe UI", 8),
+        ).pack(side="right")
+
+        list_container = tk.Frame(ollama_tab, bg=THEME["surface"], highlightthickness=1, highlightbackground=THEME["border"])
+        list_container.pack(fill="both", expand=True, pady=(0, 8))
+
+        self._ollama_models_canvas = tk.Canvas(list_container, bg=THEME["surface"], highlightthickness=0, height=160)
+        self._ollama_models_scroll = ttk.Scrollbar(list_container, orient="vertical", command=self._ollama_models_canvas.yview)
+        self._ollama_models_rows = tk.Frame(self._ollama_models_canvas, bg=THEME["surface"])
+        self._ollama_models_rows.bind(
+            "<Configure>",
+            lambda _e: self._ollama_models_canvas.configure(scrollregion=self._ollama_models_canvas.bbox("all")),
+        )
+        self._ollama_models_window = self._ollama_models_canvas.create_window(
+            (0, 0), window=self._ollama_models_rows, anchor="nw"
+        )
+        self._ollama_models_canvas.bind(
+            "<Configure>",
+            lambda e: self._ollama_models_canvas.itemconfig(self._ollama_models_window, width=e.width),
+        )
+        self._ollama_models_canvas.configure(yscrollcommand=self._ollama_models_scroll.set)
+        self._ollama_models_canvas.pack(side="left", fill="both", expand=True)
+        self._ollama_models_scroll.pack(side="right", fill="y")
+
+        self._ollama_model_rows: list[tk.Frame] = []
+        self._ollama_dl_row_widgets: dict[str, tuple[ttk.Progressbar, tk.StringVar]] = {}
+
+        # ---- Download model ----
+        dl_frame = tk.Frame(ollama_tab, bg=THEME["bg"])
+        dl_frame.pack(fill="x", pady=(0, 2))
+        tk.Label(
+            dl_frame,
+            text="Download Model",
+            bg=THEME["bg"],
+            fg=THEME["fg"],
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        ).pack(side="left")
+
+        preset_models = ("qwen3.5:4b", "qwen2.5-coder:7b", "llama3.2:3b", "deepseek-r1:8b", "gemma4:12b")
+        self._ollama_download_var = tk.StringVar(value=preset_models[0])
+        self._ollama_download_combo = ttk.Combobox(
+            dl_frame,
+            textvariable=self._ollama_download_var,
+            values=preset_models,
+            width=24,
+            font=("Segoe UI", 9),
+        )
+        self._ollama_download_combo.pack(side="left", padx=(8, 6))
+
+        self._ollama_dl_btn = tk.Button(
+            dl_frame,
+            cursor="hand2",
+            text="Download",
+            command=self._ollama_download_toggle,
+            bg=THEME["button_bg"],
+            fg=THEME["fg"],
+            relief="flat",
+            padx=10,
+            pady=3,
+            font=("Segoe UI", 9),
+        )
+        self._ollama_dl_btn.pack(side="left")
+
+        # Shown only while downloading the Ollama binary (model pulls render inline in the list).
+        self._ollama_progress = ttk.Progressbar(
+            ollama_tab,
+            orient="horizontal",
+            mode="determinate",
+            length=220,
+        )
+        self._ollama_progress_var = tk.StringVar(value="")
+        self._ollama_progress_label = tk.Label(
+            ollama_tab,
+            textvariable=self._ollama_progress_var,
+            bg=THEME["bg"],
+            fg=THEME["muted"],
+            font=("Segoe UI", 8),
+            anchor="w",
+        )
+
+        self._ollama_manager: OllamaManager | None = None
+        self._ollama_last_installed_models: list[dict] = []
+        dl_state = self._ollama_get_dl_state()
+        dl_state["dialog"] = self
+        self._ollama_sync_download_ui()
+
+        self._ollama_refresh(auto_download=False)
+
         options_row = tk.Frame(tokens_tab, bg=THEME["bg"])
         options_row.pack(fill="x", pady=(8, 4))
 
@@ -789,6 +1041,7 @@ class SettingsDialog(tk.Toplevel):
 
     def _on_cancel(self):
         self._capture_geometry()
+        self._ollama_detach_dialog()
         self.destroy()
 
     def _select_tab(self, tab_key: str):
@@ -797,6 +1050,8 @@ class SettingsDialog(tk.Toplevel):
             if key == tab_key:
                 frame.pack(fill="both", expand=True)
                 self._tab_buttons[key].config(bg=THEME["surface_alt"], fg=THEME["accent"])
+                if key == "ollama":
+                    self._ollama_on_enter()
             else:
                 frame.pack_forget()
                 self._tab_buttons[key].config(bg=THEME["surface"], fg=THEME["muted"])
@@ -805,6 +1060,709 @@ class SettingsDialog(tk.Toplevel):
         mask = "" if self._show_var.get() else "*"
         for entry in self._entries:
             entry.config(show=mask)
+
+    # ------------------------------------------------------------------ #
+    # Ollama tab
+    # ------------------------------------------------------------------ #
+
+    def _ollama_get_dl_state(self) -> dict:
+        if self._app is not None and hasattr(self._app, "_ollama_dl_state"):
+            return self._app._ollama_dl_state
+        global _OLLAMA_FALLBACK_DL_STATE
+        if _OLLAMA_FALLBACK_DL_STATE is None:
+            _OLLAMA_FALLBACK_DL_STATE = {
+                "models": {},
+                "binary_thread": None,
+                "binary_pct": 0.0,
+                "binary_text": "",
+                "dialog": None,
+            }
+        return _OLLAMA_FALLBACK_DL_STATE
+
+    def _ollama_detach_dialog(self):
+        dl_state = self._ollama_get_dl_state()
+        if dl_state.get("dialog") is self:
+            dl_state["dialog"] = None
+
+    def _ollama_sync_download_ui(self):
+        dl_state = self._ollama_get_dl_state()
+        bin_thread = dl_state.get("binary_thread")
+        if bin_thread is not None and bin_thread.is_alive():
+            self._ollama_apply_progress(dl_state.get("binary_pct", 0.0), dl_state.get("binary_text", ""))
+        else:
+            self._ollama_hide_binary_progress()
+        self._ollama_dl_btn.config(text="Download")
+
+    def _ollama_hide_binary_progress(self):
+        try:
+            self._ollama_progress.pack_forget()
+            self._ollama_progress_label.pack_forget()
+        except tk.TclError:
+            pass
+
+    def _ollama_safe_after(self, callback):
+        """Schedule a callback on the dialog thread if the dialog still exists."""
+        try:
+            if self.winfo_exists():
+                self.after(0, callback)
+        except (tk.TclError, RuntimeError):
+            pass
+
+    def _ollama_get_manager(self) -> OllamaManager:
+        models_dir = self._ollama_models_dir_var.get().strip() or None
+        if self._app is not None and hasattr(self._app, "_get_ollama_manager"):
+            self._app._ollama_models_dir = models_dir or ""
+            self._ollama_manager = self._app._get_ollama_manager()
+            return self._ollama_manager
+        mgr = _default_manager()
+        mgr.base_url = DEFAULT_BASE_URL
+        mgr.models_dir = pathlib.Path(models_dir).expanduser() if models_dir else DEFAULT_MODELS_DIR
+        mgr.runtime_mode = "auto"
+        self._ollama_manager = mgr
+        return mgr
+
+    def _ollama_status_text(self, running: bool, binary_found: bool) -> tuple[str, str]:
+        """Return (status_text, fg_color) for the runtime bar."""
+        if running:
+            if resolve_ollama_binary("bundled") is not None:
+                return "Ollama Runtime: ● Running (bundled)", THEME["user"]
+            return "Ollama Runtime: ● Running (system)", THEME["assistant"]
+        if not binary_found:
+            return "Ollama Runtime: ○ Not found", THEME["error"]
+        return "Ollama Runtime: ○ Stopped", THEME["muted"]
+
+    def _ollama_refresh(self, auto_download: bool = False):
+        """Refresh runtime status and the installed-models list (async).
+
+        ``auto_download`` starts the bundled binary download when no binary
+        is found; only set this when the user has actively opened the Ollama
+        tab, not during dialog construction.
+        """
+        if not hasattr(self, "_ollama_status_var"):
+            return
+        binary_found = resolve_ollama_binary("auto") is not None
+        # Set the "not found" state immediately so the UI isn't blank while probing.
+        text, color = self._ollama_status_text(False, binary_found)
+        self._ollama_status_var.set(text)
+        try:
+            self._ollama_status_label_widget.config(fg=color)
+        except tk.TclError:
+            pass
+        self._ollama_toggle_btn.config(text="Start")
+
+        if not binary_found:
+            self._ollama_show_download_binary()
+            dl_state = self._ollama_get_dl_state()
+            dl_thread = dl_state.get("binary_thread")
+            if auto_download and not (dl_thread is not None and dl_thread.is_alive()):
+                self._ollama_download_binary_toggle()
+            self._ollama_render_model_list(running=False, models=[])
+            return
+
+        banner = getattr(self, "_ollama_download_banner", None)
+        if banner is not None:
+            try:
+                banner.destroy()
+            except tk.TclError:
+                pass
+            self._ollama_download_banner = None
+
+        # Probe running status + list models on a worker thread to avoid freezing.
+        mgr = self._ollama_get_manager()
+
+        def _worker():
+            running = mgr.is_running()
+            models = mgr.list_models() if running else []
+            self._ollama_safe_after(lambda: self._ollama_refresh_done(running, models))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _ollama_refresh_done(self, running: bool, models: list[dict]):
+        """Update UI after the async probe completes."""
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        text, color = self._ollama_status_text(running, True)
+        self._ollama_status_var.set(text)
+        try:
+            self._ollama_status_label_widget.config(fg=color)
+        except tk.TclError:
+            pass
+        self._ollama_toggle_btn.config(text="Stop" if running else "Start", state="normal")
+        self._ollama_last_installed_models = list(models) if running else []
+        self._ollama_render_model_list(running=running, models=self._ollama_last_installed_models)
+
+    def _ollama_render_model_list(self, running: bool, models: list[dict]):
+        """Render active downloads followed by installed models in the model list."""
+        for row in getattr(self, "_ollama_model_rows", []):
+            try:
+                row.destroy()
+            except tk.TclError:
+                pass
+        self._ollama_model_rows = []
+        self._ollama_dl_row_widgets = {}
+
+        dl_models = self._ollama_get_dl_state().get("models", {})
+        for model_name, entry in list(dl_models.items()):
+            self._ollama_add_downloading_row(model_name, entry)
+
+        if not running:
+            return
+        for model in models:
+            if model.get("name") in dl_models:
+                continue
+            self._ollama_add_model_row(model)
+
+    def _ollama_show_download_binary(self):
+        """Show a download-button when the ollama binary is unavailable."""
+        # Remove any existing download banner.
+        banner = getattr(self, "_ollama_download_banner", None)
+        if banner is not None:
+            try:
+                banner.destroy()
+            except tk.TclError:
+                pass
+        self._ollama_download_banner = None
+
+        ollama_tab = self._tab_frames.get("ollama", self._content_frame)
+        banner = tk.Frame(ollama_tab, bg=THEME["surface_alt"], padx=10, pady=8)
+        self._ollama_download_banner = banner
+        tk.Label(
+            banner,
+            text="Ollama binary not found — download it from GitHub releases?",
+            bg=THEME["surface_alt"],
+            fg=THEME["fg"],
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        ).pack(side="left", fill="x", expand=True)
+        btn = tk.Button(
+            banner,
+            cursor="hand2",
+            text="Download Ollama",
+            command=self._ollama_download_binary_toggle,
+            bg=THEME["button_bg"],
+            fg=THEME["fg"],
+            relief="flat",
+            padx=10,
+            pady=3,
+            font=("Segoe UI", 9),
+        )
+        btn.pack(side="left", padx=(8, 0))
+        # Place the download banner just above the installed-models list.
+        banner.pack(fill="x", before=self._ollama_models_canvas.master)
+
+    def _ollama_download_binary_toggle(self):
+        dl_state = self._ollama_get_dl_state()
+        thread = dl_state.get("binary_thread")
+        if thread is not None and thread.is_alive():
+            return
+        dl_state["binary_pct"] = 0.0
+        dl_state["binary_text"] = "Downloading Ollama..."
+        self._ollama_apply_progress(0.0, dl_state["binary_text"])
+        t = threading.Thread(target=self._ollama_download_binary_worker, args=(dl_state,), daemon=True)
+        dl_state["binary_thread"] = t
+        t.start()
+
+    def _ollama_download_binary_worker(self, dl_state: dict):
+        try:
+            def on_progress(downloaded, total):
+                if total > 0:
+                    pct = min(100.0, downloaded / float(total) * 100.0)
+                    mb = downloaded / (1024 * 1024)
+                    tmb = total / (1024 * 1024)
+                    text = f"Downloading Ollama: {pct:.0f}% ({mb:.1f} / {tmb:.1f} MB)"
+                else:
+                    pct = 0.0
+                    text = f"Downloading Ollama: {downloaded / (1024 * 1024):.1f} MB"
+                dl_state["binary_pct"] = pct
+                dl_state["binary_text"] = text
+                dlg = dl_state.get("dialog")
+                if dlg is not None:
+                    dlg._ollama_safe_after(
+                        lambda d=dlg, p=pct, s=text: d._ollama_apply_progress(p, s)
+                    )
+
+            binary = download_ollama_binary(on_progress=on_progress)
+        except Exception:
+            binary = None
+            LOGGER.exception("ollama binary download failed")
+        dl_state["binary_thread"] = None
+        dl_state["binary_pct"] = 100.0 if binary is not None else 0.0
+        dl_state["binary_text"] = f"Ollama downloaded to {binary}" if binary is not None else "Ollama download failed"
+        dlg = dl_state.get("dialog")
+        if dlg is not None:
+            dlg._ollama_safe_after(lambda d=dlg, b=binary: d._ollama_download_binary_done(b))
+
+    def _ollama_apply_progress(self, pct: float, text: str):
+        try:
+            if not self.winfo_exists():
+                return
+            if not self._ollama_progress.winfo_ismapped():
+                self._ollama_progress.pack(fill="x", pady=(4, 1))
+                self._ollama_progress_label.pack(fill="x")
+            self._ollama_progress["value"] = pct
+            self._ollama_progress_var.set(text)
+        except tk.TclError:
+            pass
+
+    def _ollama_download_binary_done(self, binary):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        try:
+            self._ollama_progress["value"] = 100
+        except tk.TclError:
+            pass
+        if binary is not None:
+            self._ollama_progress_var.set(f"Ollama downloaded to {binary}")
+            self._ollama_hide_binary_progress()
+            if hasattr(self, "_ollama_download_banner") and self._ollama_download_banner is not None:
+                try:
+                    self._ollama_download_banner.destroy()
+                except tk.TclError:
+                    pass
+                self._ollama_download_banner = None
+            self._ollama_refresh()
+        else:
+            self._ollama_progress_var.set("Ollama download failed")
+            binary_path = pathlib.Path(__file__).resolve().parents[2] / "runtime" / "ollama" / OLLAMA_EXE
+            messagebox.showwarning(
+                "ShAI — Ollama",
+                "Could not download the Ollama binary from GitHub releases.\n\n"
+                "To use Ollama locally, manually place the ollama executable at:\n"
+                f"{binary_path}\n\n"
+                "Or set Runtime mode to 'system' if you already have Ollama installed.",
+                parent=self,
+            )
+
+    def _ollama_on_enter(self):
+        """Entering the ollama tab: refresh status and auto-download the
+        bundled binary if missing. Never auto-start the server."""
+        self._ollama_refresh(auto_download=True)
+
+    def _ollama_append_status(self, message: str):
+        """Update the status text label below the runtime bar."""
+        if not hasattr(self, "_ollama_status_text_var"):
+            return
+        self._ollama_status_text_var.set(message)
+        try:
+            if message:
+                if not self._ollama_status_text_label.winfo_ismapped():
+                    self._ollama_status_text_label.pack(
+                        fill="x", pady=(0, 4), before=self._ollama_folder_row
+                    )
+            else:
+                self._ollama_status_text_label.pack_forget()
+        except tk.TclError:
+            pass
+
+    def _ollama_add_downloading_row(self, model: str, entry: dict):
+        row = tk.Frame(self._ollama_models_rows, bg=THEME["surface_alt"], padx=8, pady=4)
+        row.pack(fill="x", pady=1)
+
+        info = tk.Frame(row, bg=THEME["surface_alt"])
+        info.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        tk.Label(
+            info,
+            text=model,
+            bg=THEME["surface_alt"],
+            fg=THEME["fg"],
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        ).pack(anchor="w")
+
+        status_var = tk.StringVar(value=entry.get("text", f"Pulling {model}..."))
+        tk.Label(
+            info,
+            textvariable=status_var,
+            bg=THEME["surface_alt"],
+            fg=THEME["muted"],
+            font=("Segoe UI", 8),
+            anchor="w",
+        ).pack(anchor="w")
+
+        pbar = ttk.Progressbar(info, orient="horizontal", mode="determinate", length=160)
+        pbar["value"] = entry.get("pct", 0.0)
+        pbar.pack(fill="x", pady=(2, 0))
+
+        cancel_btn = tk.Button(
+            row,
+            cursor="hand2",
+            text="Cancel",
+            command=lambda m=model: self._ollama_cancel_model_download(m),
+            bg=THEME["error"],
+            fg="#11111b",
+            relief="flat",
+            padx=6,
+            pady=1,
+            font=("Segoe UI", 8),
+        )
+        cancel_btn.pack(side="right")
+
+        self._ollama_model_rows.append(row)
+        self._ollama_dl_row_widgets[model] = (pbar, status_var)
+
+    def _ollama_cancel_model_download(self, model: str):
+        dl_models = self._ollama_get_dl_state().get("models", {})
+        entry = dl_models.get(model)
+        if entry is None:
+            return
+        entry["cancel_event"].set()
+        entry["text"] = "Cancelling..."
+        self._ollama_update_model_progress(model, entry.get("pct", 0.0), entry["text"])
+
+    def _ollama_update_model_progress(self, model: str, pct: float, text: str):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        pair = self._ollama_dl_row_widgets.get(model)
+        if pair is None:
+            return
+        pbar, status_var = pair
+        try:
+            pbar["value"] = pct
+            status_var.set(text)
+        except tk.TclError:
+            pass
+
+    def _ollama_add_model_row(self, model: dict):
+        name = model.get("name", "?")
+        size = model.get("size", 0)
+        size_mb = size / (1024 * 1024) if isinstance(size, (int, float)) else 0
+        details = []
+        for key in ("parameter_size", "quantization_level", "family"):
+            value = model.get(key)
+            if value:
+                details.append(str(value))
+        badge = " · ".join(details)
+
+        row = tk.Frame(self._ollama_models_rows, bg=THEME["surface_alt"], padx=8, pady=4)
+        row.pack(fill="x", pady=1)
+
+        info = tk.Frame(row, bg=THEME["surface_alt"])
+        info.pack(side="left", fill="x", expand=True)
+        tk.Label(
+            info,
+            text=name,
+            bg=THEME["surface_alt"],
+            fg=THEME["fg"],
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        ).pack(anchor="w")
+        meta = f"{size_mb:.1f} MB"
+        if badge:
+            meta += "  ·  " + badge
+        tk.Label(
+            info,
+            text=meta,
+            bg=THEME["surface_alt"],
+            fg=THEME["muted"],
+            font=("Segoe UI", 8),
+            anchor="w",
+        ).pack(anchor="w")
+
+        btns = tk.Frame(row, bg=THEME["surface_alt"])
+        btns.pack(side="right")
+        use_btn = tk.Button(
+            btns,
+            cursor="hand2",
+            text="Use",
+            command=lambda m=name: self._ollama_use_model(m),
+            bg=THEME["button_bg"],
+            fg=THEME["fg"],
+            relief="flat",
+            padx=6,
+            pady=1,
+            font=("Segoe UI", 8),
+        )
+        use_btn.pack(side="left", padx=(0, 4))
+        del_btn = tk.Button(
+            btns,
+            cursor="hand2",
+            text="Delete",
+            command=lambda m=name: self._ollama_delete_model(m),
+            bg=THEME["error"],
+            fg="#11111b",
+            relief="flat",
+            padx=6,
+            pady=1,
+            font=("Segoe UI", 8),
+        )
+        del_btn.pack(side="left")
+        self._ollama_model_rows.append(row)
+
+    def _ollama_toggle(self):
+        self._ollama_toggle_btn.config(state="disabled")
+        mgr = self._ollama_get_manager()
+
+        def _worker():
+            if mgr.is_running():
+                self._ollama_safe_after(lambda: self._ollama_append_status("Stopping Ollama..."))
+                stopped = mgr.stop()
+                if not stopped and mgr.is_running():
+                    self._ollama_safe_after(lambda: self._ollama_confirm_force_stop(mgr))
+                    return
+                self._ollama_safe_after(lambda: self._ollama_stop_done(True))
+            else:
+                self._ollama_safe_after(lambda: self._ollama_append_status("Starting Ollama..."))
+                ok, message = mgr.start()
+                self._ollama_safe_after(lambda: self._ollama_start_done(ok, message, mgr))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _ollama_confirm_force_stop(self, mgr: OllamaManager):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        proceed = is_popups_disabled() or messagebox.askyesno(
+            "ShAI — Ollama",
+            "Ollama is running outside this ShAI session. Stop it anyway?",
+            parent=self,
+        )
+        if not proceed:
+            self._ollama_toggle_btn.config(state="normal")
+            self._ollama_append_status("")
+            self._ollama_refresh()
+            return
+
+        def _force_worker():
+            ok = mgr.stop(force=True)
+            self._ollama_safe_after(lambda: self._ollama_stop_done(ok))
+
+        threading.Thread(target=_force_worker, daemon=True).start()
+
+    def _ollama_stop_done(self, ok: bool = True):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._ollama_toggle_btn.config(state="normal")
+        self._ollama_append_status("")
+        if not ok and not is_popups_disabled():
+            messagebox.showwarning(
+                "ShAI — Ollama",
+                "Could not stop the Ollama server.",
+                parent=self,
+            )
+        self._ollama_refresh()
+
+    def _ollama_start_done(self, ok: bool, message: str, mgr=None):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._ollama_toggle_btn.config(state="normal")
+        self._ollama_append_status("")
+        if not ok:
+            if not is_popups_disabled():
+                messagebox.showwarning(
+                    "ShAI — Ollama",
+                    f"Could not start Ollama: {message}",
+                    parent=self,
+                )
+        else:
+            # Save the manager instance so stop() can use the same one that owns the process
+            self._ollama_manager = mgr
+        self._ollama_refresh()
+
+    def _ollama_browse_models_dir(self):
+        initial = self._ollama_models_dir_var.get().strip() or str(pathlib.Path.home())
+        chosen = filedialog.askdirectory(
+            title="Select Ollama models folder",
+            initialdir=initial,
+            parent=self,
+        )
+        if chosen:
+            self._ollama_models_dir_var.set(chosen)
+
+    def _ollama_use_model(self, model: str):
+        app = self._app
+        if app is None:
+            messagebox.showinfo("ShAI — Ollama", f"Selected model: {model}", parent=self)
+            return
+        try:
+            app._apply_provider_model("ollama", model)
+        except Exception as exc:  # pragma: no cover - defensive
+            messagebox.showerror("ShAI — Ollama", f"Could not switch to ollama/{model}:\n{exc}", parent=self)
+            return
+        # Refresh the main window's ollama model dropdown and context meter.
+        try:
+            app._load_models_for_provider_async("ollama", auto_select_first=True)
+        except Exception:
+            pass
+        try:
+            app._refresh_context_meter(force=True)
+        except Exception:
+            pass
+        self._ollama_append_status(f"Switched to ollama/{model}")
+
+    def _ollama_delete_model(self, model: str):
+        if not messagebox.askyesno(
+            "ShAI — Ollama",
+            f"Delete model '{model}'? This cannot be undone.",
+            parent=self,
+        ):
+            return
+        self._ollama_append_status(f"Deleting {model}...")
+        mgr = self._ollama_get_manager()
+
+        def _worker():
+            ok = mgr.delete_model(model)
+            self._ollama_safe_after(lambda: self._ollama_delete_done(model, ok))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _ollama_delete_done(self, model: str, ok: bool):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._ollama_append_status("")
+        if not ok and not is_popups_disabled():
+            messagebox.showwarning(
+                "ShAI — Ollama",
+                f"Could not delete '{model}'. Is Ollama running?",
+                parent=self,
+            )
+        self._ollama_refresh()
+
+    def _ollama_download_toggle(self):
+        model = self._ollama_download_var.get().strip()
+        if not model:
+            if not is_popups_disabled():
+                messagebox.showwarning("ShAI — Ollama", "Enter a model tag to download.", parent=self)
+            return
+
+        dl_state = self._ollama_get_dl_state()
+        dl_models = dl_state["models"]
+        existing = dl_models.get(model)
+        if existing is not None and existing.get("thread") is not None and existing["thread"].is_alive():
+            self._ollama_append_status(f"Already downloading {model}")
+            return
+
+        entry = {
+            "thread": None,
+            "cancel_event": threading.Event(),
+            "pct": 0.0,
+            "text": f"Pulling {model}...",
+        }
+        dl_models[model] = entry
+        running_now = self._ollama_toggle_btn.cget("text") == "Stop"
+        self._ollama_render_model_list(running=running_now, models=self._ollama_last_installed_models)
+
+        mgr = self._ollama_get_manager()
+        app = self._app
+
+        def _worker():
+            if not mgr.is_running():
+                ok, message = mgr.start()
+                if not ok:
+                    dl_models.pop(model, None)
+                    dlg = dl_state.get("dialog")
+                    if dlg is not None:
+                        dlg._ollama_safe_after(lambda d=dlg, m=model, msg=message: d._ollama_download_start_failed(m, msg))
+                    return
+            total = 0
+
+            def on_progress(status, digest, completed, total_bytes):
+                nonlocal total
+                total = total_bytes or total
+                pct = 0.0
+                if isinstance(total_bytes, (int, float)) and total_bytes > 0:
+                    pct = min(100.0, (completed / float(total_bytes)) * 100.0)
+                if isinstance(total_bytes, (int, float)) and total_bytes > 0:
+                    tb = total_bytes / (1024 * 1024)
+                    cb = completed / (1024 * 1024)
+                    text = f"{status}  ({cb:.1f} / {tb:.1f} MB)"
+                else:
+                    text = status
+                entry["pct"] = pct
+                entry["text"] = text
+                dlg = dl_state.get("dialog")
+                if dlg is not None:
+                    dlg._ollama_safe_after(
+                        lambda d=dlg, m=model, p=pct, s=text: d._ollama_update_model_progress(m, p, s)
+                    )
+
+            success = False
+            try:
+                success = mgr.pull_model(model, on_progress=on_progress, cancel_event=entry["cancel_event"])
+            except Exception:
+                success = False
+                LOGGER.exception("ollama pull failed")
+            finally:
+                dl_models.pop(model, None)
+                dlg = dl_state.get("dialog")
+                if dlg is not None:
+                    dlg._ollama_safe_after(lambda d=dlg, ok=success, m=model: d._ollama_download_finished(ok, m))
+                elif app is not None and success:
+                    try:
+                        app.root.after(0, lambda m=model: _on_background_pull_done(app, m))
+                    except Exception:
+                        pass
+
+        def _on_background_pull_done(target_app, downloaded_model: str):
+            try:
+                target_app._append_output(f"\n[ShAI] Downloaded Ollama model: {downloaded_model}\n", "system")
+            except Exception:
+                pass
+            try:
+                target_app._load_models_for_provider_async("ollama", auto_select_first=True)
+            except Exception:
+                pass
+            try:
+                target_app._refresh_context_meter(force=True)
+            except Exception:
+                pass
+
+        t = threading.Thread(target=_worker, daemon=True)
+        entry["thread"] = t
+        t.start()
+
+    def _ollama_download_start_failed(self, model: str, message: str):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._ollama_refresh()
+        if not is_popups_disabled():
+            messagebox.showwarning(
+                "ShAI — Ollama",
+                f"Could not start Ollama for '{model}': {message}",
+                parent=self,
+            )
+
+    def _ollama_download_finished(self, success: bool, model: str):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._ollama_append_status(f"Downloaded {model}" if success else f"Download cancelled or failed: {model}")
+        self._ollama_refresh()
+        if success:
+            app = self._app
+            if app is not None:
+                try:
+                    app._load_models_for_provider_async("ollama", auto_select_first=True)
+                except Exception:
+                    pass
+                try:
+                    app._refresh_context_meter(force=True)
+                except Exception:
+                    pass
 
     def _save(self):
         self._capture_geometry()
@@ -819,6 +1777,8 @@ class SettingsDialog(tk.Toplevel):
             "sound_cue_error": bool(self._sound_cue_error_var.get()),
             "disable_listening": bool(self._disable_listening_var.get()),
             "wake_words": list(normalize_wake_words(self._wake_words_var.get())),
+            "ollama_auto_start": bool(self._ollama_auto_start_var.get()),
+            "ollama_models_dir": self._ollama_models_dir_var.get(),
         }
         tokens = {env_name: var.get() for env_name, var in self._vars.items()}
         if tokens != self._initial_tokens:
@@ -837,4 +1797,5 @@ class SettingsDialog(tk.Toplevel):
                             f"Saved to current session, but could not persist to Windows user environment:\n{exc}",
                             parent=self,
                         )
+        self._ollama_detach_dialog()
         self.destroy()
