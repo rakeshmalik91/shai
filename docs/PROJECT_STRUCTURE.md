@@ -35,7 +35,8 @@ The following tree describes the Shai source/install directory. It contains shar
 │   ├── reasoning_handlers/
 │   ├── tools/
 │   ├── ui/
-│   └── project_paths.py
+│   ├── project_paths.py
+│   └── workspaces.py
 ├── pytest.ini
 ├── requirements.txt
 ├── run_all_tests.sh
@@ -81,6 +82,7 @@ The `modules/project_paths.py` resolver is the source of truth for this location
 | `agent_safeguards.py` | Argument validation, repeat detection, result bounding, history compaction |
 | `context_meter.py` | Prompt-token estimation, provider usage normalization, context-window percentages |
 | `conversation_history.py` | Agent/chat history, prompt history, input navigation |
+| `workspaces.py` | User-home (`~/.shai/workspaces.json`) workspaces — groups of project folders — and open GUI tab configuration |
 | `file_change_display.py` | Bounded diff previews |
 | `logging_config.py` | Run-based logs, retention, console settings, API payload redaction |
 | `provider_selection.py` | Shared provider configuration, API transport/authentication, interactive selection and persistence |

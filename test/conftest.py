@@ -39,7 +39,7 @@ def _tk_display_available() -> bool:
     return True
 
 
-_GUI_MODULES = ("test_gui.py", "test_no_popups.py", "test_no_sound.py")
+_GUI_MODULES = ("test_gui.py", "test_gui_tabs.py", "test_no_popups.py", "test_no_sound.py")
 
 
 def pytest_collection_modifyitems(items):

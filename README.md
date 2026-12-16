@@ -82,7 +82,7 @@ Start chat mode (no project tools):
 python3 chat.py
 ```
 
-Start the desktop GUI (supports Ask, Read-Only, and Agent modes):
+Start the desktop GUI (supports Ask, Read-Only, and Agent modes). The GUI has a tabbed interface: open several chats in parallel — on the same or different folders — grouped into workspaces of multiple project folders. Tabs and workspaces persist in `~/.shai/workspaces.json` (see [GUI guide](docs/GUI.md)):
 
 ```sh
 python3 gui.py
@@ -116,6 +116,8 @@ Choose a provider/model when prompted. Shai remembers the last selection. During
 | `/push` | Push commits to remote |
 | `/commit-push` | Commit and push in one command |
 | `/project` | Switch project folder |
+| `/newtab` / `/closetab` / `/tabs` | Open, close, list GUI chat tabs (parallel chats per folder/workspace) |
+| `/workspace` | List workspaces; `add <path>` / `create <name>` manage folders in `~/.shai/workspaces.json` |
 | `/exec` | Run an allowlisted command profile; not a shell |
 | `/exit` | Exit Shai |
 

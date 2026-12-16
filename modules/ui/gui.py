@@ -54,6 +54,7 @@ from modules.ui.agent_cli import display_os_command_result
 from modules.ui.chat_runtime import response_text
 from modules.ui.gui_theme import THEME
 from modules.ui.gui_builder import GuiBuilderMixin
+from modules.ui.gui_tabs import ChatTab, GuiTabsMixin
 from modules.ui.gui_tokens import (
     get_token_env_specs, apply_token_env_vars, persist_windows_user_env_vars,
     save_token_store, load_windows_user_env_vars, load_saved_tokens_into_env,
@@ -199,11 +200,29 @@ def save_gui_state(project_root: pathlib.Path | str, state: dict) -> pathlib.Pat
     return target
 
 
+# Thread-local carrying the id of the chat tab whose worker is running on
+# this thread, so engine print() output can be routed to that tab's
+# transcript. Threads spawned by the engine (API/process helpers) do not
+# inherit it; their rare direct prints land on the active tab.
+_WORKER_TAB = threading.local()
+
+
+def set_worker_tab_id(tab_id: str | None) -> None:
+    _WORKER_TAB.id = tab_id
+
+
+def get_worker_tab_id() -> str | None:
+    return getattr(_WORKER_TAB, "id", None)
+
+
 class QueueTextStream:
     """Thread-safe text stream that forwards stdout/stderr to a UI queue.
 
     Essential for `.pyw` / `pythonw.exe` on Windows where `sys.stdout` and
     `sys.stderr` are `None` by default.
+
+    Events are 3-tuples ``(kind, payload, tag)`` normally, and 4-tuples with
+    the originating tab id appended when written from a tab worker thread.
     """
 
     supports_ansi_colors = True
@@ -211,6 +230,13 @@ class QueueTextStream:
     def __init__(self, event_queue: queue.Queue, tag: str = "system"):
         self._queue = event_queue
         self._tag = tag
+
+    def _put(self, kind: str, payload, tag) -> None:
+        tab_id = get_worker_tab_id()
+        if tab_id:
+            self._queue.put((kind, payload, tag, tab_id))
+        else:
+            self._queue.put((kind, payload, tag))
 
     def write(self, data: str) -> int:
         if not data:
@@ -220,7 +246,7 @@ class QueueTextStream:
             return len(data)
 
         if "\r" not in cleaned:
-            self._queue.put(("output", cleaned, self._tag))
+            self._put("output", cleaned, self._tag)
             return len(data)
 
         # Handle carriage-return progress/spinner updates without polluting the transcript.
@@ -228,14 +254,14 @@ class QueueTextStream:
         for line in parts[:-1]:
             resolved = line.rsplit("\r", 1)[-1]
             if strip_ansi(resolved).strip():
-                self._queue.put(("output", resolved + "\n", self._tag))
+                self._put("output", resolved + "\n", self._tag)
 
         tail = parts[-1]
         if "\r" in tail:
             progress = strip_ansi(tail.rsplit("\r", 1)[-1]).strip()
-            self._queue.put(("progress", progress, None))
+            self._put("progress", progress, None)
         elif tail:
-            self._queue.put(("output", tail, self._tag))
+            self._put("output", tail, self._tag)
         return len(data)
 
     def flush(self) -> None:
@@ -265,8 +291,15 @@ class QueueTextStream:
 
 
 
-class ShaiGuiApp(GuiBuilderMixin):
-    """Main Tkinter desktop application for Shai."""
+class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
+    """Main Tkinter desktop application for Shai.
+
+    Supports multiple chat tabs (see modules.ui.gui_tabs): each tab is a
+    parallel chat bound to a folder inside a workspace, with its own
+    history, mode, queue and cancel event. Engine turns are serialized
+    through ``self._engine_lock`` because the engine keeps process-global
+    project/provider/task state.
+    """
 
     MODE_LABELS = MODE_LABELS
     ANSI_FG_COLORS = ANSI_FG_COLORS
@@ -281,6 +314,7 @@ class ShaiGuiApp(GuiBuilderMixin):
         preload_models: bool = True,
         state_root: pathlib.Path | str | None = None,
         enable_wake_word: bool = True,
+        initial_folders: list | None = None,
     ):
         self.root = root
         self.root.title("ShAI — AI Coding Assistant")
@@ -362,15 +396,23 @@ class ShaiGuiApp(GuiBuilderMixin):
         engine.cleanup_old_backups()
         engine._load_task_plan()
 
-        self.history_store = ConversationHistory(engine.ROOT, "agent", engine.SYSTEM_PROMPT)
-        self.history = self.history_store.load()
-        previous_provider = self.history_store.metadata().get("provider")
+        # Tabs/workspaces (~/.shai/workspaces.json): restores open chats or
+        # seeds a default workspace + tab for the initial project. The
+        # active tab's history/store become self.history/self.history_store.
+        self._init_tabs(initial_project=initial_project, initial_folders=initial_folders)
+        previous_provider = self._active_tab.history_store.metadata().get("provider")
         if previous_provider and previous_provider != engine.PROVIDER and engine.PROVIDER != "unknown":
-            self.history = engine.history_for_new_provider(self.history)
+            self._active_tab.history = engine.history_for_new_provider(self._active_tab.history)
         if engine.PROVIDER != "unknown" and engine.MODEL:
-            self.history_store.save(self.history, provider=engine.PROVIDER, model=engine.MODEL)
+            self._active_tab.history_store.save(
+                self._active_tab.history, provider=engine.PROVIDER, model=engine.MODEL
+            )
+            if self._active_tab.provider == "" and self._active_tab.model == "":
+                self._active_tab.provider = engine.PROVIDER
+                self._active_tab.model = engine.MODEL
 
         self._build_ui()
+        self._bind_active_tab_transcript()
         self._restore_sidebar_state()
         self._sync_input_history()
         self._refresh_header()
@@ -395,6 +437,12 @@ class ShaiGuiApp(GuiBuilderMixin):
             target.bind("<Control-M>", self._on_mic_cont_shortcut)
             target.bind("<Control-e>", self._toggle_file_explorer)
             target.bind("<Control-E>", self._toggle_file_explorer)
+            target.bind("<Control-t>", lambda _e=None: (self._on_new_tab_clicked(), "break")[1])
+            target.bind("<Control-T>", lambda _e=None: (self._on_new_tab_clicked(), "break")[1])
+            target.bind("<Control-w>", lambda _e=None: (
+                self._close_tab(self._active_tab.id) if self._active_tab else None, "break")[1])
+            target.bind("<Control-W>", lambda _e=None: (
+                self._close_tab(self._active_tab.id) if self._active_tab else None, "break")[1])
         self._poll_after_id = self.root.after(50, self._poll_events)
         self.root.after_idle(self._focus_input)
         self._set_speech_state(self._speech_mode)
@@ -439,7 +487,8 @@ class ShaiGuiApp(GuiBuilderMixin):
 
 
     def _refresh_header(self):
-        project_path = pathlib.Path(engine.ROOT)
+        active_tab = getattr(self, "_active_tab", None)
+        project_path = pathlib.Path(active_tab.folder) if active_tab is not None else pathlib.Path(engine.ROOT)
         project_name = project_path.name or str(project_path)
         self.root.title(f"ShAI - {project_path}")
         self.project_btn.config(text=f"📁 {project_name}")
@@ -1655,6 +1704,11 @@ class ShaiGuiApp(GuiBuilderMixin):
 
     def _set_busy(self, busy: bool, status_text: str | None = None):
         self._busy = busy
+        active_tab = getattr(self, "_active_tab", None)
+        if active_tab is not None:
+            active_tab.busy = busy
+        if hasattr(self, "_refresh_tab_bar"):
+            self._refresh_tab_bar()
         state = "disabled" if busy else "normal"
         if busy:
             self.send_btn.config(
@@ -1711,12 +1765,28 @@ class ShaiGuiApp(GuiBuilderMixin):
         self._poll_after_id = None
         try:
             while True:
-                kind, payload, tag = self._event_queue.get_nowait()
+                item = self._event_queue.get_nowait()
+                kind, payload, tag = item[0], item[1], item[2]
+                tab_id = item[3] if len(item) > 3 else None
+                tab = self._tab_by_id(tab_id) if hasattr(self, "_tab_by_id") else None
+                is_active_tab = tab is None or tab is getattr(self, "_active_tab", None)
                 if kind == "output":
-                    self._append_output(payload, tag or "system")
+                    if is_active_tab:
+                        self._append_output(payload, tag or "system")
+                    elif tab is not None and tab.transcript is not None:
+                        self._render_to_tab(
+                            tab, lambda p=payload, t=tag: self._append_output(p, t or "system")
+                        )
                 elif kind == "tool":
-                    self._append_tool_event(payload, bool(tag))
+                    if is_active_tab:
+                        self._append_tool_event(payload, bool(tag))
+                    elif tab is not None and tab.transcript is not None:
+                        self._render_to_tab(
+                            tab, lambda p=payload, t=tag: self._append_tool_event(p, bool(t))
+                        )
                 elif kind == "progress":
+                    if not is_active_tab:
+                        continue
                     if payload:
                         self._has_progress = True
                         self.status_var.set(payload)
@@ -1733,6 +1803,26 @@ class ShaiGuiApp(GuiBuilderMixin):
                     if hasattr(self, '_worktree_panel') and self._worktree_panel and self._worktree_panel.winfo_exists():
                         self._worktree_panel.refresh()
                 elif kind == "done":
+                    if tab is not None:
+                        tab.busy = False
+                    # The finished worker released the engine lock before
+                    # queueing "done": deferred sidebar refreshes (tab
+                    # switched mid-turn) can now sync to the active tab.
+                    self._flush_pending_sidebar_refresh()
+                    if not is_active_tab:
+                        # Background tab finished: keep its queue moving for
+                        # ordinary messages; slash commands wait until the
+                        # tab is activated again (they need the live UI).
+                        self._refresh_tab_bar()
+                        if tab is not None and tab.queued_messages:
+                            peek = tab.queued_messages[0].strip()
+                            if peek and not peek.startswith("/"):
+                                try:
+                                    next_msg = tab.queued_messages.pop(0)
+                                    self._submit_text_for_tab(tab, next_msg)
+                                except Exception:
+                                    LOGGER.exception("Error sending queued background message")
+                        continue
                     self._collapse_active_tool_batch()
                     self._has_progress = False
                     self._set_busy(False, "Idle")
@@ -1744,7 +1834,7 @@ class ShaiGuiApp(GuiBuilderMixin):
                             if self._turn_had_error and self._sound_cue_error:
                                 play_completion_sound("error", enabled=self._sound_cues)
                             elif not self._turn_had_error and self._sound_cue_success:
-                                play_completion_sound("success", enabled=self._sound_cues)
+                                play_completion_sound("success", enabled=self._sound_cue_success)
                         except Exception:
                             LOGGER.exception("Error playing completion sound")
                     self._turn_had_error = False
@@ -1828,6 +1918,9 @@ class ShaiGuiApp(GuiBuilderMixin):
         if new_mode == self._mode:
             return
         self._mode = new_mode
+        if getattr(self, "_active_tab", None) is not None:
+            self._active_tab.mode = new_mode
+            self._persist_tabs()
         self._refresh_header()
         self._append_output(f"\n[ShAI] Switched to {MODE_LABELS[new_mode]}.\n", "system")
 
@@ -1838,6 +1931,20 @@ class ShaiGuiApp(GuiBuilderMixin):
         if chosen:
             self._switch_project(chosen)
 
+    def _update_root_minsize_for_sidebar(self):
+        """Keep a 450px minimum for the *main* area even with a sidebar open.
+
+        The base window minimum is 450x600; when the 320px Files/Worktree
+        sidebar is showing, the total minimum becomes 450+320 so the chat
+        area (input row, transcript, context meter) is never squeezed
+        below its usable width.
+        """
+        sidebar_width = 320 if getattr(self, "_sidebar_visible", False) else 0
+        try:
+            self.root.minsize(450 + sidebar_width, 600)
+        except tk.TclError:
+            pass
+
     def _toggle_file_explorer(self):
         """Toggle the file explorer panel (left sidebar)."""
         sidebar_width = 320
@@ -1846,6 +1953,7 @@ class ShaiGuiApp(GuiBuilderMixin):
             self.sidebar_frame.pack_forget()
             self._sidebar_visible = False
             self._sidebar_mode = None
+            self._update_root_minsize_for_sidebar()
             self.file_explorer_btn.config(text="📁 Files")
             try:
                 geo = self.root.geometry()
@@ -1864,6 +1972,7 @@ class ShaiGuiApp(GuiBuilderMixin):
                 # Just swap content, sidebar stays packed
                 self._hide_worktree_panel()
                 self._sidebar_mode = "files"
+                self._update_root_minsize_for_sidebar()
                 self.file_explorer_btn.config(text="📁 Files ✓")
                 self.worktree_btn.config(text="🌳 Worktree")
                 # Clear any existing widgets in sidebar
@@ -1888,6 +1997,7 @@ class ShaiGuiApp(GuiBuilderMixin):
                 self.sidebar_frame.pack(side="left", fill="y", before=self.content_frame)
                 self._sidebar_visible = True
                 self._sidebar_mode = "files"
+                self._update_root_minsize_for_sidebar()
                 self.file_explorer_btn.config(text="📁 Files ✓")
                 self.worktree_btn.config(text="🌳 Worktree")
                 # Clear any existing widgets in sidebar
@@ -1912,6 +2022,7 @@ class ShaiGuiApp(GuiBuilderMixin):
             self.sidebar_frame.pack_forget()
             self._sidebar_visible = False
             self._sidebar_mode = None
+            self._update_root_minsize_for_sidebar()
             self._hide_worktree_panel()
             try:
                 geo = self.root.geometry()
@@ -1933,6 +2044,7 @@ class ShaiGuiApp(GuiBuilderMixin):
                 if hasattr(self, "_file_explorer") and self._file_explorer:
                     self._file_explorer.pack_forget()
                 self._sidebar_mode = "worktree"
+                self._update_root_minsize_for_sidebar()
                 self.worktree_btn.config(text="🌳 Worktree ✓")
                 self.file_explorer_btn.config(text="📁 Files")
                 # Create WorktreeSidebarPanel
@@ -1954,6 +2066,7 @@ class ShaiGuiApp(GuiBuilderMixin):
                 self.sidebar_frame.pack(side="left", fill="y", before=self.content_frame)
                 self._sidebar_visible = True
                 self._sidebar_mode = "worktree"
+                self._update_root_minsize_for_sidebar()
                 self.worktree_btn.config(text="🌳 Worktree ✓")
                 self.file_explorer_btn.config(text="📁 Files")
                 # Clear any existing widgets in sidebar
@@ -1988,26 +2101,90 @@ class ShaiGuiApp(GuiBuilderMixin):
             except Exception:
                 pass
 
-    def _switch_project(self, path_str: str):
+    def _refresh_sidebar_for_active_tab(self):
+        """Re-root the Files/Worktree sidebars to the active tab's folder.
+
+        Both panels read the engine-synced project root (tools root for
+        Files, ``engine.ROOT`` for Worktree), so this must run after the
+        engine has been synced to the active tab. Only the panel currently
+        shown in the sidebar (plus the separate worktree window, if open)
+        is refreshed; destroyed/stale panel references are skipped.
+        """
+        try:
+            mode = getattr(self, "_sidebar_mode", None)
+            if mode == "files":
+                panel = getattr(self, "_file_explorer", None)
+                if panel is not None and panel.winfo_exists():
+                    panel._refresh_tree()
+            elif mode == "worktree":
+                panel = getattr(self, "_worktree_sidebar", None)
+                if panel is not None and panel.winfo_exists():
+                    panel.refresh()
+            window = getattr(self, "_worktree_panel", None)
+            if window is not None and window.winfo_exists():
+                window.refresh()
+        except tk.TclError:
+            pass
+
+    def _flush_pending_sidebar_refresh(self):
+        """Sync/refresh sidebars deferred while another tab held the engine."""
+        if not getattr(self, "_sidebar_refresh_pending", False):
+            return
+        self._sidebar_refresh_pending = False
+        active = getattr(self, "_active_tab", None)
+        if active is not None and not self._engine_lock.locked():
+            self._sync_engine_to_tab(active)
+        self._refresh_sidebar_for_active_tab()
+
+    def _switch_project(self, path_str: str, tab=None):
+        tab = tab or getattr(self, "_active_tab", None)
         try:
             new_root = pathlib.Path(path_str).expanduser().resolve()
             if not new_root.is_dir():
-                self._append_output(f"\n[ShAI] Error: '{path_str}' is not a directory.\n", "error")
+                self._append_to_tab(tab, f"\n[ShAI] Error: '{path_str}' is not a directory.\n", "error")
                 return
         except Exception as exc:
-            self._append_output(f"\n[ShAI] Error: Invalid path '{path_str}': {exc}\n", "error")
+            self._append_to_tab(tab, f"\n[ShAI] Error: Invalid path '{path_str}': {exc}\n", "error")
             return
 
-        engine.set_project_root(new_root)
-        self.history_store = ConversationHistory(engine.ROOT, "agent", engine.SYSTEM_PROMPT)
-        self.history = self.history_store.load()
-        self._sync_input_history()
-        if engine.PROVIDER != "unknown" and engine.MODEL:
-            self.history_store.save(self.history, provider=engine.PROVIDER, model=engine.MODEL)
-        self._refresh_header()
-        self._append_output(f"\n[ShAI] Project switched to: {engine.ROOT}\n", "system")
-        self._render_loaded_history()
-        self._save_current_gui_state()
+        is_active = tab is None or tab is getattr(self, "_active_tab", None)
+        if tab is not None:
+            tab.folder = new_root
+            tab.title = new_root.name
+            tab.history_store = ConversationHistory(new_root, "agent", engine.SYSTEM_PROMPT)
+            tab.history = tab.history_store.load()
+            tab.rendered_history = False
+            self._workspace_store.add_folder(tab.workspace_id, new_root)
+        if is_active:
+            # Engine globals follow the active tab only when no other tab's
+            # turn holds the engine lock; that tab's worker re-syncs anyway.
+            if not getattr(self, "_engine_lock", threading.Lock()).locked():
+                engine.set_project_root(new_root)
+            self.history_store = tab.history_store if tab is not None else ConversationHistory(engine.ROOT, "agent", engine.SYSTEM_PROMPT)
+            self.history = tab.history if tab is not None else self.history_store.load()
+            self._sync_input_history()
+        store = tab.history_store if tab is not None else self.history_store
+        hist = tab.history if tab is not None else self.history
+        # Metadata belongs to this tab's folder: prefer its snapshot over
+        # the (possibly other tab's) engine-global selection.
+        save_provider = (tab.provider if tab is not None and tab.provider else engine.PROVIDER)
+        save_model = (tab.model if tab is not None and tab.model else engine.MODEL)
+        if save_provider != "unknown" and save_model:
+            store.save(hist, provider=save_provider, model=save_model)
+        if is_active:
+            self._refresh_header()
+        self._append_to_tab(tab, f"\n[ShAI] Project switched to: {new_root}\n", "system")
+        if is_active:
+            self._render_loaded_history()
+            # Files/Worktree sidebars follow the tab's new folder.
+            if not getattr(self, "_engine_lock", threading.Lock()).locked():
+                self._refresh_sidebar_for_active_tab()
+            else:
+                self._sidebar_refresh_pending = True
+        self._persist_tabs()
+        self._refresh_tab_bar()
+        if is_active:
+            self._save_current_gui_state()
 
     def _ensure_models_loaded_for_dropdown(self):
         provider = self.provider_var.get().strip()
@@ -2088,6 +2265,29 @@ class ShaiGuiApp(GuiBuilderMixin):
         return "break"
 
     def _apply_provider_model(self, new_provider: str, new_model: str):
+        # save_provider_config writes the *active project's*
+        # .shai/model_routing.json. While another tab's turn holds the
+        # engine lock the engine root belongs to that tab, so persisting
+        # now would write this tab's choice into the wrong folder: update
+        # only this tab's snapshot in that case (its worker re-syncs and
+        # snapshots on its next turn).
+        engine_locked = getattr(self, "_engine_lock", None) is not None and self._engine_lock.locked()
+        if engine_locked:
+            if getattr(self, "_active_tab", None) is not None:
+                self._active_tab.provider = new_provider
+                self._active_tab.model = new_model
+            engine.PROVIDER = new_provider
+            engine.MODEL = new_model
+            self._persist_tabs()
+            self._refresh_header()
+            self._append_output(
+                f"\n[ShAI] Switched this tab to: {new_provider} / {new_model} "
+                "(project default not saved while another chat is running)\n",
+                "system",
+            )
+            return
+        if getattr(self, "_active_tab", None) is not None:
+            self._sync_engine_to_tab(self._active_tab)
         engine.PROVIDER = new_provider
         engine.MODEL = new_model
         save_provider_config(new_provider, new_model)
@@ -2101,6 +2301,11 @@ class ShaiGuiApp(GuiBuilderMixin):
         except Exception:
             pass
         self.history = engine.history_for_new_provider(self.history)
+        if getattr(self, "_active_tab", None) is not None:
+            self._active_tab.history = self.history
+            self._active_tab.provider = new_provider
+            self._active_tab.model = new_model
+            self._persist_tabs()
         self.history_store.save(self.history, provider=engine.PROVIDER, model=engine.MODEL)
         self._refresh_header()
         self._append_output(
@@ -2280,38 +2485,79 @@ class ShaiGuiApp(GuiBuilderMixin):
         self._submit_text(text)
 
     def _submit_text(self, user_text: str):
-        if self._busy:
-            if is_speech_cancel_command(user_text):
+        """Submit text to the active tab (legacy entry point)."""
+        return self._submit_text_for_tab(getattr(self, "_active_tab", None), user_text)
+
+    def _submit_text_for_tab(self, tab, user_text: str):
+        """Submit text to a specific tab; slash commands run on the active tab."""
+        active = getattr(self, "_active_tab", None)
+        if tab is None:
+            tab = active
+        is_active = tab is active
+        tab_busy = tab.busy if tab is not None else self._busy
+        if tab_busy:
+            if is_active and is_speech_cancel_command(user_text):
                 self._on_stop_clicked()
                 return
-            self._queued_messages.append(user_text)
-            self._append_output(
-                f"\n[ShAI] Queued ({len(self._queued_messages)}): {user_text}\n",
+            queued = tab.queued_messages if tab is not None else self._queued_messages
+            queued.append(user_text)
+            self._append_to_tab(
+                tab,
+                f"\n[ShAI] Queued ({len(queued)}): {user_text}\n",
                 "system",
             )
-            self._refresh_queue_panel(force=True)
+            if is_active:
+                self._refresh_queue_panel(force=True)
+            else:
+                self._refresh_tab_bar()
             return
 
-        natural_command = resolve_shai_command(user_text, self._mode)
+        mode = tab.mode if tab is not None else self._mode
+        natural_command = resolve_shai_command(user_text, mode)
         if natural_command:
-            self._append_output(f"\n[ShAI] Interpreted as {natural_command}.\n", "system")
+            self._append_to_tab(tab, f"\n[ShAI] Interpreted as {natural_command}.\n", "system")
             user_text = natural_command
         user_text = normalize_command(user_text)
 
         if user_text == "/exit":
-            self._exit_app()
+            if is_active:
+                self._exit_app()
             return
         if user_text in ("/model", "/switch", "/switch-model"):
-            self._choose_model_dialog()
+            if is_active:
+                self._choose_model_dialog()
             return
         if user_text == "/settings":
-            self._open_settings_dialog()
+            if is_active:
+                self._open_settings_dialog()
+            return
+        if user_text in ("/newtab", "/new-tab"):
+            if is_active:
+                self._append_to_tab(tab, f"\nYou: {user_text}\n", "user")
+                self._new_tab(folder=tab.folder if tab else None,
+                              workspace_id=tab.workspace_id if tab else None)
+            return
+        if user_text == "/closetab":
+            if is_active and tab is not None:
+                self._close_tab(tab.id)
+            return
+        if user_text == "/tabs":
+            lines = ["\nOpen chat tabs:"]
+            for item in getattr(self, "_tabs", []):
+                marker = "●" if item.busy else "○"
+                lines.append(f"  {marker} {item.display_title} — {item.folder} [{item.mode}]")
+            self._append_to_tab(tab, "\n".join(lines) + "\n", "system")
+            return
+        if user_text == "/workspace" or user_text.startswith("/workspace "):
+            self._handle_workspace_command(tab, user_text)
             return
         if user_text == "/help":
-            self._append_output(f"\nYou: {user_text}\n", "user")
-            self._append_output("\n" + HELP_TEXT + "\n", "system", collapse_long=False)
+            self._append_to_tab(tab, f"\nYou: {user_text}\n", "user")
+            self._append_to_tab(tab, "\n" + HELP_TEXT + "\n", "system", collapse_long=False)
             return
         if user_text == "/reset":
+            if not is_active:
+                return
             self._modal_dialog_open = True
             try:
                 if is_popups_disabled():
@@ -2329,6 +2575,8 @@ class ShaiGuiApp(GuiBuilderMixin):
                 return
             self._focus_input()
             self.history = [{"role": "system", "content": engine.SYSTEM_PROMPT}]
+            if tab is not None:
+                tab.history = self.history
             self.history_store.clear()
             engine.TASK_PLAN = []
             engine.STATUS.update(task_plan=[])
@@ -2341,25 +2589,37 @@ class ShaiGuiApp(GuiBuilderMixin):
             self._append_output("Conversation history cleared.\n", "system")
             return
         if user_text.startswith("/project "):
-            self._append_output(f"\nYou: {user_text}\n", "user")
-            self._switch_project(user_text[len("/project "):].strip())
+            self._append_to_tab(tab, f"\nYou: {user_text}\n", "user")
+            self._switch_project(user_text[len("/project "):].strip(), tab=tab)
             return
         if user_text == "/ask":
-            self._append_output(f"\nYou: {user_text}\n", "user")
-            self.set_mode("ask")
+            self._append_to_tab(tab, f"\nYou: {user_text}\n", "user")
+            if is_active:
+                self.set_mode("ask")
+            elif tab is not None:
+                tab.mode = "ask"
+                self._persist_tabs()
             return
         if user_text in ("/read-only", "/ro"):
-            self._append_output(f"\nYou: {user_text}\n", "user")
-            self.set_mode("read-only")
+            self._append_to_tab(tab, f"\nYou: {user_text}\n", "user")
+            if is_active:
+                self.set_mode("read-only")
+            elif tab is not None:
+                tab.mode = "read-only"
+                self._persist_tabs()
             return
         if user_text == "/code":
-            self._append_output(f"\nYou: {user_text}\n", "user")
-            self.set_mode("agent")
+            self._append_to_tab(tab, f"\nYou: {user_text}\n", "user")
+            if is_active:
+                self.set_mode("agent")
+            elif tab is not None:
+                tab.mode = "agent"
+                self._persist_tabs()
             return
         if user_text in ("/todo", "/task"):
-            self._append_output(f"\nYou: {user_text}\n", "user")
+            self._append_to_tab(tab, f"\nYou: {user_text}\n", "user")
             if not engine.TASK_PLAN:
-                self._append_output("\n[ShAI] No tasks in the current plan.\n", "system")
+                self._append_to_tab(tab, "\n[ShAI] No tasks in the current plan.\n", "system")
             else:
                 lines = ["\nTask plan:"]
                 for item in engine.TASK_PLAN:
@@ -2367,55 +2627,135 @@ class ShaiGuiApp(GuiBuilderMixin):
                         item.get("status", "pending"), " "
                     )
                     lines.append(f"  [{char}] {item.get('title', '')}")
-                self._append_output("\n".join(lines) + "\n", "system")
+                self._append_to_tab(tab, "\n".join(lines) + "\n", "system")
             return
         if user_text == "/files":
-            self._append_output(f"\nYou: {user_text}\n", "user")
-            self._append_output("\n" + engine.list_files() + "\n", "system", collapse_long=True)
+            self._append_to_tab(tab, f"\nYou: {user_text}\n", "user")
+            self._append_to_tab(tab, "\n" + engine.list_files() + "\n", "system", collapse_long=True)
             return
 
-        if engine.PROVIDER == "unknown" or not engine.MODEL:
-            self._append_output("\n[ShAI] Please select a provider and model first.\n", "warning")
-            self._choose_model_dialog()
-            if engine.PROVIDER == "unknown" or not engine.MODEL:
+        eff_provider = (tab.provider if tab is not None and tab.provider else engine.PROVIDER)
+        eff_model = (tab.model if tab is not None and tab.model else engine.MODEL)
+        if eff_provider == "unknown" or not eff_model:
+            self._append_to_tab(tab, "\n[ShAI] Please select a provider and model first.\n", "warning")
+            if is_active:
+                self._choose_model_dialog()
+                eff_provider = tab.provider if tab is not None and tab.provider else engine.PROVIDER
+                eff_model = tab.model if tab is not None and tab.model else engine.MODEL
+            if eff_provider == "unknown" or not eff_model:
                 return
 
-        # Commands or model turns that may do network/git/subprocess work run off the UI thread.
-        self._cancel_event.clear()
-        self._turn_had_error = False
-        self._append_output(f"\nYou: {user_text}\n", "user")
-        self._set_busy(True, "Running...")
+        self._start_tab_turn(tab, user_text)
+
+    def _handle_workspace_command(self, tab, user_text: str):
+        """Handle ``/workspace`` (list), ``/workspace add <path>``, ``/workspace create <name>``."""
+        parts = user_text.split(None, 2)
+        store = self._workspace_store
+        if len(parts) == 1 or parts[1] == "list":
+            lines = ["\nWorkspaces (stored in ~/.shai/workspaces.json):"]
+            active = store.active_workspace()
+            for ws in store.list_workspaces():
+                marker = "*" if active is not None and ws.id == active.id else " "
+                lines.append(f" {marker} {ws.name}")
+                for folder in ws.folders:
+                    lines.append(f"     - {folder}")
+            self._append_to_tab(tab, "\n".join(lines) + "\n", "system")
+            return
+        if parts[1] == "add" and len(parts) == 3:
+            target = pathlib.Path(parts[2].strip()).expanduser()
+            if not target.is_dir():
+                self._append_to_tab(tab, f"\n[ShAI] Error: '{parts[2]}' is not a directory.\n", "error")
+                return
+            ws_id = tab.workspace_id if tab is not None else store.ensure_default_workspace().id
+            store.add_folder(ws_id, target)
+            self._append_to_tab(tab, f"\n[ShAI] Added {target.resolve()} to the active workspace.\n", "system")
+            return
+        if parts[1] == "create" and len(parts) == 3:
+            ws = store.create_workspace(parts[2].strip())
+            self._refresh_workspace_ui()
+            self._append_to_tab(tab, f"\n[ShAI] Created workspace '{ws.name}'.\n", "system")
+            return
+        self._append_to_tab(
+            tab,
+            "\n[ShAI] Usage: /workspace | /workspace list | /workspace add <path> | /workspace create <name>\n",
+            "system",
+        )
+
+    def _start_tab_turn(self, tab, user_text: str):
+        """Start a worker turn for ``tab`` immediately (parallel trigger).
+
+        The worker thread starts now and marks its tab busy; engine
+        execution itself is serialized behind ``self._engine_lock``.
+        """
+        if tab is not None:
+            tab.cancel_event.clear()
+            if tab is getattr(self, "_active_tab", None):
+                self._turn_had_error = False
+                self._append_output(f"\nYou: {user_text}\n", "user")
+                self._set_busy(True, "Running...")
+            else:
+                tab.busy = True
+                self._append_to_tab(tab, f"\nYou: {user_text}\n", "user")
+                self._refresh_tab_bar()
+        else:
+            self._cancel_event.clear()
+            self._turn_had_error = False
+            self._append_output(f"\nYou: {user_text}\n", "user")
+            self._set_busy(True, "Running...")
         threading.Thread(
-            target=self._run_worker_turn, args=(user_text,), daemon=True
+            target=self._run_worker_turn, args=(user_text, tab), daemon=True
         ).start()
 
-    def _run_worker_turn(self, user_text: str):
+    def _acquire_engine_lock(self, tab) -> bool:
+        """Wait for the serialized engine slot; abort if the tab is cancelled."""
+        lock = getattr(self, "_engine_lock", None)
+        if lock is None:
+            return True
+        cancel = tab.cancel_event if tab is not None else self._cancel_event
+        while not lock.acquire(timeout=0.05):
+            if cancel.is_set():
+                return False
+        return True
+
+    def _run_worker_turn(self, user_text: str, tab=None):
+        tab = tab if tab is not None else getattr(self, "_active_tab", None)
+        set_worker_tab_id(tab.id if tab is not None else None)
+        lock = getattr(self, "_engine_lock", None)
+        acquired = False
         try:
+            acquired = self._acquire_engine_lock(tab)
+            if not acquired:
+                self._put_for_tab(tab, "output", "\n[ShAI] Interrupted.\n", "warning")
+                return
+            if tab is not None:
+                self._sync_engine_to_tab(tab)
+            mode = tab.mode if tab is not None else self._mode
+            history = tab.history if tab is not None else self.history
             if user_text == "/status":
-                self._event_queue.put(("output", "\n" + engine.git_status() + "\n", "system"))
+                self._put_for_tab(tab, "output", "\n" + engine.git_status() + "\n", "system")
                 return
             if user_text == "/diff":
-                self._event_queue.put(("output", "\n" + engine.git_diff() + "\n", "system"))
+                self._put_for_tab(tab, "output", "\n" + engine.git_diff() + "\n", "system")
                 return
             if user_text == "/commit-push":
-                self._event_queue.put(("output", "\n" + engine.git_commit_push() + "\n", "system"))
+                self._put_for_tab(tab, "output", "\n" + engine.git_commit_push() + "\n", "system")
                 self._event_queue.put(("refresh_worktree", None, None))
                 return
             if user_text == "/push":
-                self._event_queue.put(("output", "\n" + engine.git_push() + "\n", "system"))
+                self._put_for_tab(tab, "output", "\n" + engine.git_push() + "\n", "system")
                 self._event_queue.put(("refresh_worktree", None, None))
                 return
             if user_text.startswith("/commit"):
                 message_only = "--message-only" in user_text.split()
-                self._event_queue.put(
-                    ("output", "\n" + engine.git_commit(message_only=message_only) + "\n", "system")
+                self._put_for_tab(
+                    tab, "output", "\n" + engine.git_commit(message_only=message_only) + "\n", "system"
                 )
                 self._event_queue.put(("refresh_worktree", None, None))
                 return
             if user_text.startswith(("/exec ", "/os-command ")) or user_text in ("/exec", "/os-command"):
-                if self._mode != "agent":
-                    self._event_queue.put(
-                        ("output", "\n[ShAI] os_command is available only in Agent mode.\n", "warning")
+                if mode != "agent":
+                    self._put_for_tab(
+                        tab, "output", "\n[ShAI] os_command is available only in Agent mode.\n", "warning"
                     )
                     return
                 command_text = user_text.split(None, 1)[1] if len(user_text.split(None, 1)) > 1 else ""
@@ -2424,27 +2764,50 @@ class ShaiGuiApp(GuiBuilderMixin):
                 display_os_command_result(result)
                 return
 
-            if self._mode == "ask":
-                self._run_ask_turn(user_text)
-            elif self._mode == "read-only":
-                self._run_read_only_turn(user_text)
+            if mode == "ask":
+                self._run_ask_turn(user_text, tab)
+            elif mode == "read-only":
+                self._run_read_only_turn(user_text, tab)
             else:
-                engine.ask_model(self.history, user_text)
+                engine.ask_model(history, user_text)
         except IterationInterrupted:
-            self._event_queue.put(("output", "\n[ShAI] Interrupted.\n", "warning"))
+            self._put_for_tab(tab, "output", "\n[ShAI] Interrupted.\n", "warning")
         except OSCommandRejected as exc:
-            self._event_queue.put(("output", f"\n[ShAI] {exc}\n", "error"))
+            self._put_for_tab(tab, "output", f"\n[ShAI] {exc}\n", "error")
         except Exception as exc:
             LOGGER.exception("GUI turn failed")
-            self._event_queue.put(("output", f"\nError: {exc}\n", "error"))
+            self._put_for_tab(tab, "output", f"\nError: {exc}\n", "error")
         finally:
-            if engine.PROVIDER != "unknown" and engine.MODEL:
-                self.history_store.save(
-                    self.history, provider=engine.PROVIDER, model=engine.MODEL
+            if acquired:
+                if tab is not None and engine.PROVIDER != "unknown" and engine.MODEL:
+                    tab.provider = engine.PROVIDER
+                    tab.model = engine.MODEL
+                if engine.PROVIDER != "unknown" and engine.MODEL:
+                    store = tab.history_store if tab is not None else self.history_store
+                    hist = tab.history if tab is not None else self.history
+                    store.save(hist, provider=engine.PROVIDER, model=engine.MODEL)
+                active = getattr(self, "_active_tab", None)
+                set_external_cancel_event(
+                    active.cancel_event if active is not None else threading.Event()
                 )
-            self._event_queue.put(("done", None, None))
+                if lock is not None:
+                    lock.release()
+            set_worker_tab_id(None)
+            self._put_for_tab(tab, "done", None, None)
 
-    def _compact_history(self):
+    def _resolve_tab(self, tab):
+        return tab if tab is not None else getattr(self, "_active_tab", None)
+
+    def _set_tab_history(self, tab, history):
+        if tab is not None:
+            tab.history = history
+            if tab is getattr(self, "_active_tab", None):
+                self.history = history
+        else:
+            self.history = history
+
+    def _compact_history(self, tab=None):
+        tab = self._resolve_tab(tab)
         safeguards = engine.load_config().get("agent_safeguards", {})
         if safeguards.get("enabled", True) is False:
             return
@@ -2453,27 +2816,36 @@ class ShaiGuiApp(GuiBuilderMixin):
             val = safeguards.get(key, default)
             return default if isinstance(val, bool) or not isinstance(val, int) or val < 1 else val
 
-        self.history = compact_conversation_history(
-            self.history,
+        current = tab.history if tab is not None else self.history
+        compacted = compact_conversation_history(
+            current,
             max_chars=_limit("max_history_chars", 90000),
             max_tool_result_chars=_limit("max_tool_result_chars", 8000),
             keep_recent_turns=_limit("keep_recent_turns", 4),
             max_recent_tool_cycles=_limit("max_recent_tool_cycles", 6),
         )
+        self._set_tab_history(tab, compacted)
 
-    def _run_ask_turn(self, user_text: str):
-        self.history.append({"role": "user", "content": user_text})
-        self._compact_history()
-        self.history_store.save(self.history, provider=engine.PROVIDER, model=engine.MODEL)
+    def _run_ask_turn(self, user_text: str, tab=None):
+        tab = self._resolve_tab(tab)
+        history = tab.history if tab is not None else self.history
+        store = tab.history_store if tab is not None else self.history_store
+        history.append({"role": "user", "content": user_text})
+        self._compact_history(tab)
+        history = tab.history if tab is not None else self.history
+        store.save(history, provider=engine.PROVIDER, model=engine.MODEL)
 
-        route = resolve_routed_model("chat", engine.ROOT, engine.PROVIDER, engine.MODEL)
+        route = resolve_routed_model(
+            "chat", tab.folder if tab is not None else engine.ROOT,
+            engine.PROVIDER, engine.MODEL,
+        )
         eff_provider, eff_model = route["provider"], route["model"]
         context_limit = get_context_window(eff_provider, eff_model, engine.load_config())
-        estimated_tokens = estimate_messages_tokens(self.history)
+        estimated_tokens = estimate_messages_tokens(history)
         context_status = format_context_status(estimated_tokens, context_limit)
-        self._event_queue.put(("output", f"[ShAI] {context_status}\n", "system"))
+        self._put_for_tab(tab, "output", f"[ShAI] {context_status}\n", "system")
 
-        response = engine.api_request_for_role(self.history, "chat")
+        response = engine.api_request_for_role(history, "chat")
         log_and_display_usage(
             LOGGER, response, get_provider_config(eff_provider)["format"],
             estimated_tokens, context_limit
@@ -2481,22 +2853,29 @@ class ShaiGuiApp(GuiBuilderMixin):
         display_reasoning_summary(eff_provider, response)
         answer = response_text(response, eff_provider)
         if answer:
-            self._event_queue.put(("output", f"\n{answer}\n", "assistant"))
-            self.history.append({"role": "assistant", "content": answer})
+            self._put_for_tab(tab, "output", f"\n{answer}\n", "assistant")
+            history.append({"role": "assistant", "content": answer})
 
-    def _run_read_only_turn(self, user_text: str):
-        self.history.append({"role": "user", "content": user_text})
-        self._compact_history()
-        self.history_store.save(self.history, provider=engine.PROVIDER, model=engine.MODEL)
+    def _run_read_only_turn(self, user_text: str, tab=None):
+        tab = self._resolve_tab(tab)
+        history = tab.history if tab is not None else self.history
+        store = tab.history_store if tab is not None else self.history_store
+        history.append({"role": "user", "content": user_text})
+        self._compact_history(tab)
+        history = tab.history if tab is not None else self.history
+        store.save(history, provider=engine.PROVIDER, model=engine.MODEL)
 
-        route = resolve_routed_model("orchestrator", engine.ROOT, engine.PROVIDER, engine.MODEL)
+        route = resolve_routed_model(
+            "orchestrator", tab.folder if tab is not None else engine.ROOT,
+            engine.PROVIDER, engine.MODEL,
+        )
         eff_provider, eff_model = route["provider"], route["model"]
         context_limit = get_context_window(eff_provider, eff_model, engine.load_config())
-        estimated_tokens = estimate_messages_tokens(self.history)
+        estimated_tokens = estimate_messages_tokens(history)
         context_status = format_context_status(estimated_tokens, context_limit)
-        self._event_queue.put(("output", f"[ShAI] {context_status}\n", "system"))
+        self._put_for_tab(tab, "output", f"[ShAI] {context_status}\n", "system")
 
-        response = engine.api_request_for_role(self.history, "orchestrator")
+        response = engine.api_request_for_role(history, "orchestrator")
         log_and_display_usage(
             LOGGER, response, get_provider_config(eff_provider)["format"],
             estimated_tokens, context_limit
@@ -2516,18 +2895,18 @@ class ShaiGuiApp(GuiBuilderMixin):
                         "name": tc["function"]["name"],
                         "input": json.loads(tc["function"]["arguments"]),
                     })
-                self.history.append({"role": "assistant", "content": content})
+                history.append({"role": "assistant", "content": content})
             else:
                 msg = {"role": "assistant", "content": answer or ""}
                 msg["tool_calls"] = tool_calls
-                self.history.append(msg)
+                history.append(msg)
 
             for tc in tool_calls:
                 call_id = tc["id"]
                 fn_data = tc["function"]
                 name = fn_data.get("name")
                 raw_args = fn_data.get("arguments", "{}")
-                self._event_queue.put(("tool", name, False))
+                self._put_for_tab(tab, "tool", name, False)
                 try:
                     args = json.loads(raw_args)
                     if not isinstance(args, dict):
@@ -2548,21 +2927,21 @@ class ShaiGuiApp(GuiBuilderMixin):
                     if isinstance(result, dict) and "error" in result
                     else str(result)
                 )
-                self.history.append({
+                history.append({
                     "role": "tool", "tool_call_id": call_id, "content": tool_content
                 })
 
-            response = engine.api_request_for_role(self.history, "orchestrator")
+            response = engine.api_request_for_role(history, "orchestrator")
             log_and_display_usage(
                 LOGGER, response, get_provider_config(eff_provider)["format"],
-                estimate_messages_tokens(self.history), context_limit
+                estimate_messages_tokens(history), context_limit
             )
             display_reasoning_summary(eff_provider, response)
             answer, _ = response_text(response, eff_provider)
 
         if answer:
-            self._event_queue.put(("output", f"\n{answer}\n", "assistant"))
-            self.history.append({"role": "assistant", "content": answer})
+            self._put_for_tab(tab, "output", f"\n{answer}\n", "assistant")
+            history.append({"role": "assistant", "content": answer})
 
     def _restore_gui_state(self):
         screen_w = self.root.winfo_screenwidth()
@@ -2579,6 +2958,13 @@ class ShaiGuiApp(GuiBuilderMixin):
         height = h if isinstance(h, int) and not isinstance(h, bool) and h >= 420 else def_h
         pos_x = x if isinstance(x, int) and not isinstance(x, bool) and 0 <= x < screen_w else def_x
         pos_y = y if isinstance(y, int) and not isinstance(y, bool) and 0 <= y < screen_h else def_y
+        # A restored-visible sidebar (320px) must keep a 450px main area:
+        # widen legacy/default geometries to 770px total and keep the
+        # window fully on screen (Tk would otherwise clamp the width
+        # against minsize while leaving x unchanged, overflowing right).
+        if saved.get("sidebar_visible", True) is not False:
+            width = max(width, 450 + 320)
+            pos_x = min(pos_x, max(0, screen_w - width))
 
         self._default_geometry = (width, height, pos_x, pos_y)
         self.root.geometry(f"{width}x{height}+{pos_x}+{pos_y}")
@@ -2641,6 +3027,8 @@ class ShaiGuiApp(GuiBuilderMixin):
                 self._worktree_sidebar.pack(fill="both", expand=True)
                 self.worktree_btn.config(text="🌳 Worktree ✓")
                 self.file_explorer_btn.config(text="📁 Files")
+        # Restored-visible sidebar keeps the 450px main-area minimum.
+        self._update_root_minsize_for_sidebar()
 
     def _save_current_gui_state(self, window_open: bool | None = None):
         try:
@@ -2670,7 +3058,7 @@ class ShaiGuiApp(GuiBuilderMixin):
                 "y": y,
                 "zoomed": zoomed,
                 "mode": self._mode,
-                "last_project": str(engine.ROOT),
+                "last_project": str(self._active_tab.folder) if getattr(self, "_active_tab", None) is not None else str(engine.ROOT),
                 "listening": self._speech_mode == "continuous",
                 "window_open": is_open,
                 "always_on_top": self._always_on_top,
@@ -2693,6 +3081,9 @@ class ShaiGuiApp(GuiBuilderMixin):
                     provider=engine.PROVIDER if engine.PROVIDER != "unknown" else None,
                     model=engine.MODEL or None,
                 )
+            # Persist workspaces + open tabs to ~/.shai/workspaces.json.
+            if hasattr(self, "_persist_tabs"):
+                self._persist_tabs()
         except Exception as exc:
             LOGGER.warning("Could not save GUI state: %s", exc)
 
@@ -2868,10 +3259,18 @@ class ShaiGuiApp(GuiBuilderMixin):
         self._exit_app()
 
     def _on_tool_event(self, event: str, tool_label: str, error: bool):
+        tab_id = get_worker_tab_id()
+        tab = self._tab_by_id(tab_id) if tab_id else None
         if event == "started":
-            self._event_queue.put(("tool", tool_label, False))
+            if tab is not None:
+                self._event_queue.put(("tool", tool_label, False, tab.id))
+            else:
+                self._event_queue.put(("tool", tool_label, False))
         elif event == "finished" and error:
-            self._event_queue.put(("tool", tool_label, True))
+            if tab is not None:
+                self._event_queue.put(("tool", tool_label, True, tab.id))
+            else:
+                self._event_queue.put(("tool", tool_label, True))
 
     def _on_close(self):
         if self._tray is not None and self._close_to_tray:
@@ -3171,12 +3570,23 @@ def resolve_startup_gui_project(argv: list[str] | None = None, state_root: pathl
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Launch the Shai Tkinter GUI."""
+    """Launch the Shai Tkinter GUI.
+
+    Accepts zero or more project folders: the first is the initial project
+    and, when several existing folders are given, they seed one workspace
+    with a chat tab per folder (restored tabs from ~/.shai/workspaces.json
+    take precedence on later launches).
+    """
     set_windows_app_id()
-    initial_project = resolve_startup_gui_project(argv)
+    args = list(sys.argv[1:] if argv is None else argv)
+    initial_project = resolve_startup_gui_project(args)
+    initial_folders = [
+        arg for arg in args
+        if arg and pathlib.Path(arg).expanduser().is_dir()
+    ] or None
 
     root = tk.Tk()
-    ShaiGuiApp(root, initial_project=initial_project)
+    ShaiGuiApp(root, initial_project=initial_project, initial_folders=initial_folders)
     root.mainloop()
     return 0
 

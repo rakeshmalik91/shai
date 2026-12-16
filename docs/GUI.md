@@ -16,13 +16,30 @@ Or launch on Windows without a console window (by double-clicking `gui.pyw` or r
 pythonw gui.pyw
 ```
 
-You can also pass an initial project folder on the command line:
+You can also pass initial project folders on the command line:
 
 ```sh
 pythonw gui.pyw /path/to/project
+# Multiple folders seed one workspace with a chat tab per folder:
+pythonw gui.pyw /path/to/project-a /path/to/project-b
 ```
 
-If no project path is passed, Shai restores the last opened project from `~/.shai/app_state.json`.
+If no project path is passed, Shai restores the last opened project from `~/.shai/app_state.json` and the open tabs/workspaces from `~/.shai/workspaces.json` (see below).
+
+## Chat Tabs & Workspaces
+
+Under the top toolbar, one workspace row holds, left to right: the **`Chats:` dropdown** (wide — it expands to fill the row — listing the open chat tabs; selecting an entry switches to that tab; `●` marks a busy chat), a **`+`** new-chat button, a `✕` button that closes the selected chat, and on the **right edge** a **☰ hamburger button** (labelled with the active workspace name) whose menu switches workspaces and offers "Add folder to this workspace…". The Files and Worktree sidebar panels (whichever is showing, plus the separate Worktree window if open) re-root to the active tab's folder on every tab switch and on `/project` switches. The window minimum width is 450px for the main area — 770px total while a 320px sidebar is showing — so the chat area is never squeezed below its usable width. Together they manage **workspaces** (named groups of project folders) and **open chat tabs**, so several chats can be triggered in parallel — on the same folder or on different repositories. A tab opened on a folder adopts that folder's default provider/model from its `.shai/model_routing.json`; per-folder configuration (approvals, routing, task plan, backups, access grants, command config overlay, logs and history) follows the active tab's folder — see [Configuration](CONFIGURATION.md#per-folder-configuration-in-multi-folder-workspaces).
+
+- **☰ hamburger (right edge)**: switch the active workspace via its menu (the active workspace is ticked; "Add folder to this workspace…" is also in the menu). Each workspace holds multiple folders; switching activates that workspace's first open tab (creating one if needed).
+- **`+`** (or `Ctrl+T`): open a new chat tab in the active workspace for the current folder. Right-clicking the same button opens a folder picker instead: the chosen folder is added to the active workspace and a tab is opened for it. (There is intentionally only one button — left-click for this folder, right-click for another folder.)
+- **`Chats:` dropdown + `✕`**: the dropdown lists every open tab (labelled by folder title and mode, with `●` while busy and a queued-count suffix); selecting one switches to it. The `✕` button closes the selected chat (`Ctrl+W` / `/closetab` do the same; closing a busy tab cancels its request). The last remaining tab cannot be closed.
+- **Per-tab state**: every tab keeps its own conversation history (loaded from that folder's `.shai/history.json`), mode (Ask/Read-Only/Agent), provider/model selection, message queue, input draft, transcript, and Stop/cancel button. Switching tabs swaps all of these; output produced by a background tab is rendered into that tab's own transcript.
+- **Parallel triggering**: sending a message in one tab never blocks sending in another — each tab's worker starts immediately and shows its own busy state. Because the shared engine (`modules/engine/agent_runtime.py`) keeps process-global project/provider/task state, actual engine turns are serialized through an engine lock in trigger order: a worker syncs the engine to its tab's folder/provider/model/cancel event only after acquiring the lock, so tabs on different repositories can never race on global state. Messages sent to a tab that is already busy queue within that tab only, exactly as before.
+- **Slash commands**: `/newtab`, `/closetab`, `/tabs`, and `/workspace` (`list`, `add <path>`, `create <name>`) work in the GUI input as well as in the agent CLI (where they operate on the same store).
+
+### Persistence (`~/.shai/workspaces.json`)
+
+Workspaces and the list of open tabs (workspace, folder, title, mode and provider/model snapshot per tab, plus the active tab/workspace) are stored in **`<user-home>/.shai/workspaces.json`** — never inside a project repository. See [Configuration](CONFIGURATION.md#user-home-workspaces-and-open-tabs) for the file format. On startup, tabs whose folders no longer exist are skipped; if no state exists yet, a `Default` workspace is seeded with the initial project (or the legacy `last_project`).
 
 ## Modes
 
@@ -76,6 +93,7 @@ Clicking `⚙` (or running `/settings`, or choosing **Settings** from the tray m
   - Left-clicking the tray icon toggles (shows/hides) the window; right-clicking opens **Open ShAI**, **Start listening** / **Stop listening**, **Settings**, **Restart app**, and **Exit**.
 - **State Persistence**:
   - Window size, position, maximized state, active mode, listening state, window open/tray state, GUI settings, Settings dialog geometry, and `last_project` are saved in `~/.shai/app_state.json`.
+  - Workspaces and open chat tabs are saved in `~/.shai/workspaces.json` and restored on the next launch.
   - Default geometry is 30% of screen width × 80% of screen height, anchored at the bottom-right corner.
   - Conversation messages and prompt input history are restored per project from `<project>/.shai/history.json`.
 

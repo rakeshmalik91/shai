@@ -83,13 +83,33 @@ configure_tools_root(ROOT)
 ensure_project_state(ROOT)
 
 def set_project_root(path):
-    """Switch all project-scoped runtime state to the selected project."""
-    global ROOT, TASK_FILE
+    """Switch all project-scoped runtime state to the selected project.
+
+    In multi-folder workspaces / GUI tabs this is called (via the GUI's
+    engine sync) whenever the active folder changes. Approval, backup,
+    routing, access-grant and os-command overlay files are re-read from
+    the new project's ``.shai`` on every use, so they need no reload here;
+    the in-memory mirrors below (task plan contents and the legacy
+    ``YES_TO_ALL`` flag) must be refreshed explicitly, otherwise one
+    folder's plan/approvals would leak into another folder's session.
+    """
+    global ROOT, TASK_FILE, TASK_PLAN, YES_TO_ALL
     ROOT = pathlib.Path(path).expanduser().resolve()
     set_active_project_root(ROOT)
     configure_tools_root(ROOT)
     ensure_project_state(ROOT)
     TASK_FILE = ROOT / ".shai" / "task.json"
+    # _load_task_plan only replaces TASK_PLAN when task.json exists, so
+    # clear first: a folder without a plan must not inherit another's.
+    TASK_PLAN = []
+    try:
+        _load_task_plan()
+    except Exception:
+        pass
+    try:
+        YES_TO_ALL = load_yes_to_all()
+    except Exception:
+        pass
     from modules.logging_config import reset_default_logging
     reset_default_logging(load_config())
     return ROOT
@@ -554,6 +574,19 @@ def _load_os_command_settings():
             settings = {}
     except (OSError, ValueError, TypeError):
         settings = {}
+
+    # Project-local command_config.json overrides the shipped assets policy
+    # for this folder (see load_config overlay above).
+    try:
+        project_command_file = ROOT / ".shai" / "command_config.json"
+        if project_command_file.is_file():
+            with project_command_file.open("r", encoding="utf-8") as handle:
+                project_config = json.load(handle)
+            project_os = project_config.get("os_command") if isinstance(project_config, dict) else None
+            if isinstance(project_os, dict):
+                _merge_config_section(settings, project_os)
+    except (OSError, ValueError, TypeError):
+        pass
 
     approval_file = _interactive_command_approval_file()
     try:

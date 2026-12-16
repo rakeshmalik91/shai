@@ -65,6 +65,50 @@ Runtime configuration loaders merge the split files for consumers that need a un
 
 Existing approval defaults and policy remain in `assets/approval_config.json` and are read as the baseline; Shai does not rewrite this file during interactive use. Only differences introduced through interactive approval prompts are stored in `<project-root>/.shai/approval_config.json`. OS-command permissions granted interactively (permanent executable, subcommand, exact-invocation, or allowlist choices) are saved in `<project-root>/.shai/os_command_approvals.json`. Static command allowlists, block rules, and platform policy remain in the shared `assets/command_config.json`. Legacy `approve` and `yes_to_all` values in `assets/shai_config.json` remain supported as a fallback.
 
+## User-home workspaces and open tabs
+
+Independent of any project repository, Shai keeps user-level workspace/tab configuration in **`<user-home>/.shai/workspaces.json`** (`~/.shai/workspaces.json`; set `SHAI_HOME` to relocate the base directory, mainly for tests). It is managed by `modules/workspaces.py` (`WorkspaceStore`) and written atomically after every change:
+
+```json
+{
+  "version": 1,
+  "active_workspace_id": "ws-…",
+  "active_tab_id": "tab-…",
+  "workspaces": [
+    {"id": "ws-…", "name": "Default", "folders": ["/path/to/project-a", "/path/to/project-b"]}
+  ],
+  "tabs": [
+    {"id": "tab-…", "workspace_id": "ws-…", "folder": "/path/to/project-a",
+     "title": "project-a", "mode": "agent", "provider": "ollama", "model": "…"}
+  ]
+}
+```
+
+- A **workspace** is a named group of project folders. On first run a `Default` workspace is seeded with the initial project (or the legacy `last_project` from `~/.shai/app_state.json`).
+- Each open GUI **tab** belongs to one workspace and is bound to one of its folders; that folder is the tab's engine project root. Tabs store only configuration (folder, title, mode, provider/model snapshot) — transcripts stay ephemeral and conversation history remains in each folder's own `.shai/history.json`.
+- The GUI tab bar (`+ Folder`, `+ Tab`, workspace dropdown) and the `/workspace` slash commands (GUI and agent CLI) edit this file; `/project <path>` inside a tab also adds the folder to that tab's workspace.
+- Corrupt or missing files degrade to an empty state and are recreated on the next save; tabs referencing deleted folders are skipped at restore.
+- This file is *not* project state: it must never be written under `<project>/.shai/` or the Shai installation directory. (The GUI's older window/settings state remains in `~/.shai/app_state.json`, and API tokens in `~/.shai/tokens.json`.)
+
+### Per-folder configuration in multi-folder workspaces
+
+Every folder in a workspace (and therefore every tab, which is bound to one folder) has its own `<folder>/.shai/` state. Switching the active tab/folder — or syncing a tab's worker turn — calls `engine.set_project_root(folder)`, which re-points all of the following at that folder:
+
+| Project-local file | How it is scoped |
+|---|---|
+| `history.json` (+ prompt history) | Per tab: each tab loads/saves its own folder's store. |
+| `task.json` | `TASK_FILE` follows the synced root and `set_project_root` now **reloads `TASK_PLAN`** from the new folder (clearing it when the folder has no plan), so one folder's plan is never saved over another's. The task panel follows the engine-synced project. |
+| `approval_config.json` (overlay on `assets/approval_config.json`) | Re-read on every approval check (`approval_granted`/`load_approval_settings`); the legacy in-memory `YES_TO_ALL` flag is also refreshed by `set_project_root`. |
+| `os_command_approvals.json` | Re-read on every os-command settings load/persist, always under the synced root. |
+| `command_config.json` | **New:** a project-local `.shai/command_config.json` now deep-merges over the shipped `assets/command_config.json` in both `load_config()` and the os-command settings loader (previously only the approvals overlay applied). |
+| `model_routing.json` | Role routes are resolved per request against the tab's folder; a tab opened on a folder adopts that folder's default provider/model as its snapshot. Within an existing tab, `/project` keeps the tab's current provider/model (use `/model` to change it). Saving a new default via `/model`-style flows writes the active tab's folder — while another tab's turn holds the engine lock, only the tab snapshot is updated and the project default is intentionally not saved. |
+| `model_config.json` | Metadata/context-window overrides are read from the active project's `.shai` on demand. |
+| `project_access.json` (grants over `assets/project_access_config.json`) | Tools root follows `set_project_root`; grants are re-read per access check. |
+| `backup_config.json`, `shai_backups/`, `logs/` | Backup policy/dir are read under the synced root per operation; logging resets to the new folder's `logs/` on switch (one timestamped log per switch). |
+| `.shai/.gitignore` | Created/maintained per folder by `ensure_project_state` on switch. |
+
+Shared installation configuration (`assets/shai_config.json`, provider/clI/logging sections, tool safeguards, retry and iteration limits) is intentionally **not** per-project; only the overlays above vary by folder. The agent CLI's `/project` gets the same reload behavior through `engine.set_project_root`; `chat.py` is a single-folder process per launch and switches its own root/history only.
+
 ## `.shai` Git ignore rules
 
 Shai creates and maintains `.shai/.gitignore` with exactly these managed exclusions: `logs/`, `shai_backups/`, `task.json`, and `history.json`. It does not ignore the `.shai` directory or use a catch-all rule. Provider/model preferences, model metadata, interactive approval overrides, project access grants, routing configuration, and other files remain eligible for Git tracking. The approval baseline itself remains in `assets/approval_config.json`.

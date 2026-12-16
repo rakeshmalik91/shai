@@ -108,13 +108,18 @@ class GuiBuilderMixin:
             "ShAI.Horizontal.TScrollbar",
             background=[("active", THEME["button_active"]), ("pressed", THEME["accent"])],
         )
+        # One shared dropdown style so every combobox in the top rows has
+        # the same height as the adjacent buttons (Segoe UI 10 buttons
+        # with pady 4 measure ~36px; a bare combobox is ~21px, hence the
+        # extra vertical padding).
+        style.configure("ShAI.TCombobox", font=("Segoe UI", 10), padding=(6, 7))
 
         # Top toolbar
         top = tk.Frame(self.root, bg=THEME["surface"], padx=10, pady=8)
         top.pack(fill="x")
 
         tk.Label(
-            top, text="Mode:", bg=THEME["surface"], fg=THEME["muted"], font=("Segoe UI", 9, "bold")
+            top, text="Mode:", bg=THEME["surface"], fg=THEME["muted"], font=("Segoe UI", 10, "bold")
         ).pack(side="left")
         self.mode_var = tk.StringVar(value=self.MODE_LABELS[self._mode])
         self.mode_combo = ttk.Combobox(
@@ -123,6 +128,7 @@ class GuiBuilderMixin:
             values=list(self.MODE_LABELS.values()),
             state="readonly",
             width=21,
+            style="ShAI.TCombobox",
         )
         self.mode_combo.pack(side="left", padx=(6, 12))
         self.mode_combo.bind("<<ComboboxSelected>>", self._on_mode_combo)
@@ -140,7 +146,8 @@ class GuiBuilderMixin:
             disabledforeground=THEME["muted"],
             relief="flat",
             padx=8,
-            pady=2,
+            pady=4,
+            height=1,
             font=("Segoe UI", 10),
         )
         self.settings_btn.pack(side="right")
@@ -158,11 +165,102 @@ class GuiBuilderMixin:
             disabledforeground=THEME["muted"],
             relief="flat",
             padx=8,
-            pady=3,
-            font=("Segoe UI", 9),
+            pady=4,
+            height=1,
+            font=("Segoe UI", 10),
         )
         self.project_btn.pack(side="right", padx=(0, 6))
         self._project_tooltip = ToolTip(self.project_btn, "Select working project folder (/project <path>)")
+
+        # Workspace row, left to right: Chats dropdown (expands to fill
+        # the row), "+" new-chat button, ✕ close-chat button, and on the
+        # right edge the ☰ hamburger holding the workspace switcher.
+        # Workspaces group project folders and every open tab is a
+        # parallel chat bound to one folder; configuration lives in
+        # ~/.shai/workspaces.json (modules.workspaces).
+        tab_bar = tk.Frame(self.root, bg=THEME["surface"], padx=10, pady=4)
+        tab_bar.pack(fill="x")
+        self.chats_var = tk.StringVar(value="")
+        self.chats_combo = ttk.Combobox(
+            tab_bar,
+            textvariable=self.chats_var,
+            values=[],
+            state="readonly",
+            width=36,
+            style="ShAI.TCombobox",
+        )
+        self.chats_combo.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self.chats_combo.bind("<<ComboboxSelected>>", self._on_chats_combo)
+        ToolTip(self.chats_combo, "Switch open chat tab (● = busy)")
+        # "+" new-chat button: left-click opens a tab in the current
+        # folder; right-click opens a folder picker and a tab in the
+        # chosen folder (which is also added to the active workspace).
+        self.new_tab_btn = tk.Button(
+            tab_bar,
+            cursor="hand2",
+            text="+",
+            command=self._on_new_tab_clicked,
+            bg=THEME["button_bg"],
+            fg=THEME["fg"],
+            activebackground=THEME["button_active"],
+            activeforeground=THEME["fg"],
+            disabledforeground=THEME["muted"],
+            relief="flat",
+            padx=10,
+            pady=4,
+            height=1,
+            font=("Segoe UI", 10, "bold"),
+        )
+        self.new_tab_btn.pack(side="left", padx=(0, 4))
+        self.new_tab_btn.bind(
+            "<Button-3>",
+            lambda _e=None: (self._add_folder_to_workspace_clicked(), "break")[1],
+        )
+        ToolTip(
+            self.new_tab_btn,
+            "New chat tab in this folder (Ctrl+T); right-click to choose another folder",
+        )
+        self.close_tab_btn = tk.Button(
+            tab_bar,
+            cursor="hand2",
+            text="✕",
+            command=self._on_close_active_tab_clicked,
+            bg=THEME["button_bg"],
+            fg=THEME["muted"],
+            activebackground="#5c2b3d",
+            activeforeground=THEME["error"],
+            disabledforeground=THEME["muted"],
+            relief="flat",
+            padx=10,
+            pady=4,
+            height=1,
+            font=("Segoe UI", 10),
+        )
+        self.close_tab_btn.pack(side="left", padx=(0, 6))
+        ToolTip(self.close_tab_btn, "Close the selected chat tab (Ctrl+W)")
+        # Hamburger on the right edge: workspace switcher menu. Its label
+        # shows the active workspace name (updated by _refresh_workspace_ui).
+        self.workspace_menu_btn = tk.Button(
+            tab_bar,
+            cursor="hand2",
+            text="☰",
+            command=self._on_workspace_menu_clicked,
+            bg=THEME["button_bg"],
+            fg=THEME["fg"],
+            activebackground=THEME["button_active"],
+            activeforeground=THEME["fg"],
+            disabledforeground=THEME["muted"],
+            relief="flat",
+            padx=10,
+            pady=4,
+            height=1,
+            font=("Segoe UI", 10, "bold"),
+        )
+        self.workspace_menu_btn.pack(side="right")
+        ToolTip(
+            self.workspace_menu_btn,
+            "Workspaces — switch workspace or add a folder to this workspace",
+        )
 
         # Quick action bar
         actions = tk.Frame(self.root, bg=THEME["bg"], padx=10, pady=4)
@@ -182,8 +280,9 @@ class GuiBuilderMixin:
             disabledforeground=THEME["muted"],
             relief="flat",
             padx=8,
-            pady=2,
-            font=("Segoe UI", 8, "bold"),
+            pady=4,
+            height=1,
+            font=("Segoe UI", 10, "bold"),
         )
         self._action_buttons.append(self.file_explorer_btn)
         self.file_explorer_btn.pack(side="left", padx=(0, 5))
@@ -201,8 +300,9 @@ actions,
             disabledforeground=THEME["muted"],
             relief="flat",
             padx=8,
-            pady=2,
-            font=("Segoe UI", 8, "bold"),
+            pady=4,
+            height=1,
+            font=("Segoe UI", 10, "bold"),
         )
         self.worktree_btn.pack(side="left", padx=(0, 5))
         self._action_buttons.append(self.worktree_btn)
@@ -219,8 +319,9 @@ actions,
             disabledforeground=THEME["muted"],
             relief="flat",
             padx=8,
-            pady=2,
-            font=("Segoe UI", 8, "bold"),
+            pady=4,
+            height=1,
+            font=("Segoe UI", 10, "bold"),
         )
         reset_btn.pack(side="right")
         ToolTip(reset_btn, "Clear conversation history and task plan (/reset)")
@@ -238,8 +339,9 @@ actions,
             disabledforeground=THEME["muted"],
             relief="flat",
             padx=8,
-            pady=2,
-            font=("Segoe UI", 8, "bold"),
+            pady=4,
+            height=1,
+            font=("Segoe UI", 10, "bold"),
         )
         self.help_btn.pack(side="right", padx=(0, 5))
         ToolTip(self.help_btn, "Show available commands")

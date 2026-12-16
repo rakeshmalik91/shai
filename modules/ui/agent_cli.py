@@ -37,6 +37,7 @@ from modules.provider_selection import (
 from modules.logging_config import init_default_logging, get_logger
 from modules.reasoning_handlers import display_reasoning_summary
 from modules.conversation_history import ConversationHistory, input_with_history
+from modules.workspaces import WorkspaceStore
 from modules.agent_safeguards import compact_conversation_history
 from modules.context_meter import (
     estimate_messages_tokens, get_context_window, format_context_status,
@@ -204,6 +205,36 @@ def main() -> int:
                 print("Conversation history cleared.")
                 continue
 
+            if user_text == "/workspace" or user_text.startswith("/workspace "):
+                # Workspaces live in <user-home>/.shai/workspaces.json and are
+                # shared with the GUI's tabbed chats.
+                store = WorkspaceStore()
+                parts = user_text.split(None, 2)
+                if len(parts) == 1 or parts[1] == "list":
+                    active_ws = store.active_workspace()
+                    print("Workspaces (stored in ~/.shai/workspaces.json):")
+                    for ws in store.list_workspaces():
+                        marker = "*" if active_ws is not None and ws.id == active_ws.id else " "
+                        print(" {} {}".format(marker, ws.name))
+                        for folder in ws.folders:
+                            print("     - {}".format(folder))
+                    if not store.list_workspaces():
+                        print("  (none yet; use /workspace create <name>)")
+                elif parts[1] == "add" and len(parts) == 3:
+                    target = pathlib.Path(parts[2].strip()).expanduser()
+                    if not target.is_dir():
+                        print("[Shai] Error: '{}' is not a directory.".format(parts[2]))
+                    else:
+                        ws = store.ensure_default_workspace([str(engine.ROOT)])
+                        store.add_folder(ws.id, target)
+                        print("[Shai] Added {} to workspace '{}'.".format(target.resolve(), ws.name))
+                elif parts[1] == "create" and len(parts) == 3:
+                    ws = store.create_workspace(parts[2].strip())
+                    print("[Shai] Created workspace '{}'.".format(ws.name))
+                else:
+                    print("[Shai] Usage: /workspace | /workspace list | /workspace add <path> | /workspace create <name>")
+                continue
+
             if user_text.startswith("/project "):
                 new_path = user_text[len("/project "):].strip()
                 if not new_path:
@@ -218,6 +249,11 @@ def main() -> int:
                     print("[Shai] Error: Invalid path '{}': {}".format(new_path, error))
                     continue
                 engine.set_project_root(new_root)
+                try:
+                    ws = WorkspaceStore().ensure_default_workspace([str(new_root)])
+                    WorkspaceStore().add_folder(ws.id, new_root)
+                except Exception:
+                    pass
                 history_store = ConversationHistory(engine.ROOT, "agent", engine.SYSTEM_PROMPT)
                 history = history_store.load()
                 history_store.save(history, provider=engine.PROVIDER, model=engine.MODEL)

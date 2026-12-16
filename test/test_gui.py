@@ -239,7 +239,12 @@ class ShaiGuiAppTests(unittest.TestCase):
         gui.engine.set_project_root(self.orig_root)
         gui.engine.PROVIDER = self.orig_provider
         gui.engine.MODEL = self.orig_model
-        self.temp_dir.cleanup()
+        try:
+            self.temp_dir.cleanup()
+        except OSError:
+            # Windows can briefly lock temp log files (AV/indexer scans);
+            # a leaked temp dir in a test is preferable to a flaky failure.
+            pass
         if hasattr(self, "tk_root"):
             try:
                 self.tk_root.destroy()
@@ -254,7 +259,9 @@ class ShaiGuiAppTests(unittest.TestCase):
             app = gui.ShaiGuiApp(self.tk_root, enable_tray=False)
             try:
                 self.tk_root.update_idletasks()
-                expected_w = max(420, int(self.tk_root.winfo_screenwidth() * 0.30))
+                # Fresh state restores the sidebar visible, so the total
+                # minimum width is 450 (main) + 320 (sidebar) = 770.
+                expected_w = max(770, int(self.tk_root.winfo_screenwidth() * 0.30))
                 expected_h = max(420, int(self.tk_root.winfo_screenheight() * 0.80))
                 expected_x = max(0, self.tk_root.winfo_screenwidth() - expected_w)
                 expected_y = max(0, self.tk_root.winfo_screenheight() - expected_h)

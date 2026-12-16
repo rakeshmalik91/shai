@@ -116,6 +116,29 @@ class AgentCliLoopTests(unittest.TestCase):
         result, _output = self._run_cli(["", "   ", "/exit"])
         self.assertEqual(result, 0)
 
+    def test_workspace_commands_manage_user_home_store(self):
+        import json
+        import os
+
+        other = pathlib.Path(self._tmp.name) / "ws-other"
+        other.mkdir()
+        home = pathlib.Path(self._tmp.name) / "home"
+        with mock.patch.dict(os.environ, {"SHAI_HOME": str(home)}):
+            result, output = self._run_cli([
+                "/workspace create Mine",
+                f"/workspace add {other}",
+                "/workspace",
+                "/exit",
+            ])
+        self.assertEqual(result, 0)
+        self.assertIn("Created workspace 'Mine'", output)
+        self.assertIn("Added", output)
+        state_file = home / ".shai" / "workspaces.json"
+        self.assertTrue(state_file.is_file())
+        data = json.loads(state_file.read_text(encoding="utf-8"))
+        folders = [f for ws in data["workspaces"] for f in ws["folders"]]
+        self.assertIn(str(other.resolve()), folders)
+
 
 class EntrypointSmokeTests(unittest.TestCase):
     """Subprocess smoke test: entry modules import on this platform."""
