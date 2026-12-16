@@ -59,7 +59,9 @@ Switch modes anytime from the **Mode** dropdown in the top toolbar or via slash 
   - **Settings button (`⚙`)**: Opens the centered API token settings dialog (`/settings`).
 - **Quick Action Bar**:
   - `Status` (`/status`), `Files` (`/files`), `Diff` (`/diff`), `Commit` (`/commit`), `Push` (`/push`), `?` (`/help`), and `Reset` (`/reset`, with confirmation prompt).
-  - Reset and model/mode controls are disabled while Shai is processing; settings, help, and sidebar navigation remain available.
+  - **🔒/🔓 Auto-approve** (beside `?`): toggles YES_TO_ALL — when ON, every tool action runs without a per-action approval prompt; when OFF, each action asks. Persisted per project in `.shai/approval_config.json` (`approve.all`). Disabled while a turn is running.
+  - **📎 Attach** (beside auto-approve): opens a file picker and inserts the chosen file paths into the prompt input. Disabled when the current model's `supported_input_types` is text-only, with a tooltip explaining why. Shortcut: `Ctrl+Shift+A`.
+  - Reset and model/mode controls are disabled while Shai is processing; settings, help, auto-approve, attach, and sidebar navigation remain available when idle.
 - **Approval sound**: a short alert chime plays whenever Shai asks for approval of a tool action, file change, or OS command (confirmation dialogs). Controlled by the **Play sound on listen start/stop/send** setting in `⚙` Settings (can be silenced with `SHAI_NO_SOUND=1`).
 - **Chatbox**:
   - Renders user and ShAI messages in separate rounded WhatsApp-style bubbles with timestamps and spacing (user messages right-aligned in green; ShAI responses left-aligned in slate; restored history messages use muted colors separated from the current session by a `Current Session` divider), and renders Markdown tables as bordered grid tables.

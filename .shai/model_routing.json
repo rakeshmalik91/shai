@@ -2,7 +2,7 @@
   "version": 1,
   "default": {
     "provider": "kilo-free",
-    "model": "meta/muse-ember-1.1:free"
+    "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
   },
   "models": {
     "orchestrator": [],

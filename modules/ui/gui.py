@@ -446,6 +446,8 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
                 self._close_tab(self._active_tab.id) if self._active_tab else None, "break")[1])
             target.bind("<Control-W>", lambda _e=None: (
                 self._close_tab(self._active_tab.id) if self._active_tab else None, "break")[1])
+            target.bind("<Control-Shift-A>", lambda _e=None: (self._on_attach_clicked(), "break")[1])
+            target.bind("<Control-Shift-a>", lambda _e=None: (self._on_attach_clicked(), "break")[1])
         self._poll_after_id = self.root.after(50, self._poll_events)
         self.root.after_idle(self._focus_input)
         self._set_speech_state(self._speech_mode)
@@ -504,6 +506,7 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
         self._refresh_context_meter(force=True)
         self._refresh_task_panel(force=True)
         self._refresh_autoapprove_btn()
+        self._refresh_attach_btn()
 
     def _refresh_context_meter(self, force: bool = False):
         history = getattr(self, "history", [])
@@ -556,6 +559,52 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
                 if on
                 else                 "Auto-approve mode: OFF — each tool action asks for approval (click to turn on)"
             )
+
+    def _model_supports_attachments(self):
+        """Return True when the current model reports non-text input types (image/file/etc.)."""
+        try:
+            from modules.model_config import get_model_config
+            cfg = get_model_config(engine.PROVIDER, engine.MODEL or "")
+            input_types = cfg.get("supported_input_types", ["text"]) or ["text"]
+            return any(str(t).strip().lower() not in ("text",) for t in input_types)
+        except Exception:
+            return False
+
+    def _refresh_attach_btn(self):
+        """Enable/disable the attach button based on model capability and set its tooltip."""
+        btn = getattr(self, "attach_btn", None)
+        if btn is None:
+            return
+        capable = self._model_supports_attachments()
+        btn.config(state="normal" if capable else "disabled",
+                   bg=THEME["surface_alt"] if capable else THEME["surface"],
+                   fg=THEME["fg"] if capable else THEME["muted"])
+        tip = getattr(self, "_attach_tooltip", None)
+        if tip is not None:
+            model_label = f"{engine.PROVIDER}/{engine.MODEL or '(unset)'}"
+            if capable:
+                tip.set_text("Attach files or images to the chat (Ctrl+Shift+A)")
+            else:
+                tip.set_text(
+                    f"Attach files or images to the chat — disabled: {model_label} does not "
+                    "support file/image input (supported_input_types is text-only)"
+                )
+
+    def _on_attach_clicked(self):
+        """Open a file picker and insert the chosen file paths into the prompt input."""
+        from tkinter import filedialog
+        paths = filedialog.askopenfilenames(
+            title="Attach files to chat",
+            initialdir=str(engine.ROOT),
+        )
+        if not paths:
+            return
+        self.input_box.focus_set()
+        current = self.input_box.get("1.0", tk.END).strip()
+        if current:
+            self.input_box.insert(tk.END, " ")
+        self.input_box.insert(tk.END, " ".join(paths))
+        self.input_box.see(tk.END)
 
     def _refresh_task_panel(self, force: bool = False):
         plan = list(getattr(engine, "TASK_PLAN", []) or [])

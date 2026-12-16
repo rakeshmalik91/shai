@@ -292,7 +292,7 @@ class ShaiGuiAppTests(unittest.TestCase):
                 self.assertEqual(str(app.send_btn.cget("state")), "normal")
                 self.assertEqual(
                     [str(button.cget("state")) for button in app._action_buttons],
-                    ["normal", "normal", "disabled", "normal", "disabled"],
+                    ["normal", "normal", "disabled", "normal", "disabled", "disabled"],
                 )
                 app._on_stop_clicked()
                 self.assertTrue(app._cancel_event.is_set())
@@ -405,7 +405,7 @@ class ShaiGuiAppTests(unittest.TestCase):
                 self.assertEqual(str(app.send_btn.cget("state")), "normal")
                 self.assertEqual(
                     [str(button.cget("state")) for button in app._action_buttons],
-                    ["normal", "normal", "disabled", "normal", "disabled"],
+                    ["normal", "normal", "disabled", "normal", "disabled", "disabled"],
                 )
                 app._on_stop_clicked()
                 self.assertTrue(app._cancel_event.is_set())

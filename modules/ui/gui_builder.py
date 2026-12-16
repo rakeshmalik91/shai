@@ -375,6 +375,33 @@ actions,
         )
         self._action_buttons.append(self.autoapprove_btn)
 
+        # Attach files/images/folders button: opens a file picker and inserts
+        # the chosen paths into the prompt input. Disabled when the current
+        # model reports no non-text supported_input_types (e.g. no image),
+        # with a tooltip explaining why.
+        self.attach_btn = tk.Button(
+            actions,
+            cursor="hand2",
+            text="📎",
+            command=self._on_attach_clicked,
+            bg=THEME["surface_alt"],
+            fg=THEME["fg"],
+            activebackground=THEME["button_active"],
+            activeforeground=THEME["fg"],
+            disabledforeground=THEME["muted"],
+            relief="flat",
+            padx=8,
+            pady=4,
+            height=1,
+            font=("Segoe UI", 10, "bold"),
+        )
+        self.attach_btn.pack(side="right", padx=(0, 5))
+        self._attach_tooltip = ToolTip(
+            self.attach_btn,
+            "Attach files or images to the chat (disabled: current model does not support file/image input)",
+        )
+        self._action_buttons.append(self.attach_btn)
+
         # Main container for sidebar + content
         self.main_container = tk.Frame(self.root, bg=THEME["bg"])
         self.main_container.pack(fill="both", expand=True)
