@@ -548,8 +548,8 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
             return
         on = bool(engine.YES_TO_ALL)
         btn.config(
-            text="🔓 All" if on else "🔒",
-            bg=THEME["accent"] if on else THEME["surface_alt"],
+            text="🔓" if on else "🔒",
+            bg="#a6e3a1" if on else THEME["surface_alt"],
             fg="#11111b" if on else THEME["fg"],
         )
         tip = getattr(self, "_autoapprove_tooltip", None)
@@ -592,11 +592,14 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
 
     def _on_attach_clicked(self):
         """Open a file picker and insert the chosen file paths into the prompt input."""
-        from tkinter import filedialog
-        paths = filedialog.askopenfilenames(
-            title="Attach files to chat",
-            initialdir=str(engine.ROOT),
-        )
+        self._modal_dialog_open = True
+        try:
+            paths = filedialog.askopenfilenames(
+                title="Attach files to chat",
+                initialdir=str(engine.ROOT),
+            )
+        finally:
+            self._modal_dialog_open = False
         if not paths:
             return
         self.input_box.focus_set()
@@ -2009,7 +2012,11 @@ class ShaiGuiApp(GuiBuilderMixin, GuiTabsMixin):
     def _choose_project_dialog(self):
         if is_popups_disabled():
             return
-        chosen = filedialog.askdirectory(initialdir=str(engine.ROOT), title="Select Project Folder")
+        self._modal_dialog_open = True
+        try:
+            chosen = filedialog.askdirectory(initialdir=str(engine.ROOT), title="Select Project Folder")
+        finally:
+            self._modal_dialog_open = False
         if chosen:
             self._switch_project(chosen)
 

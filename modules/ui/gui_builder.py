@@ -349,13 +349,14 @@ actions,
 
         # Auto-approve toggle button (YES_TO_ALL): lets the agent run every
         # tool action without per-action approval prompts. Off by default.
+        # Icon-only: 🔓 = on (green), 🔒 = off. No text label.
         self.autoapprove_var = tk.BooleanVar(value=bool(engine.YES_TO_ALL))
         self.autoapprove_btn = tk.Button(
             actions,
             cursor="hand2",
-            text="🔓 All" if self.autoapprove_var.get() else "🔒",
+            text="🔓" if self.autoapprove_var.get() else "🔒",
             command=self._toggle_autoapprove,
-            bg=THEME["accent"] if self.autoapprove_var.get() else THEME["surface_alt"],
+            bg="#a6e3a1" if self.autoapprove_var.get() else THEME["surface_alt"],
             fg="#11111b" if self.autoapprove_var.get() else THEME["fg"],
             activebackground=THEME["button_active"],
             activeforeground=THEME["fg"],
@@ -382,7 +383,7 @@ actions,
         self.attach_btn = tk.Button(
             actions,
             cursor="hand2",
-            text="📎",
+            text="📁",
             command=self._on_attach_clicked,
             bg=THEME["surface_alt"],
             fg=THEME["fg"],
@@ -393,7 +394,7 @@ actions,
             padx=8,
             pady=4,
             height=1,
-            font=("Segoe UI", 10, "bold"),
+            font=("Segoe UI Emoji", 11),
         )
         self.attach_btn.pack(side="right", padx=(0, 5))
         self._attach_tooltip = ToolTip(
