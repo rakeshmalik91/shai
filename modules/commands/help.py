@@ -27,7 +27,12 @@ Commands:
   /push    - Push commits to remote
   /commit-push - Commit and push in one command
   /project - Switch project folder
-  /exec - Run a controlled, configured OS command 
+  /newtab - Open a new chat tab (same folder/workspace)
+  /closetab - Close the current chat tab (GUI)
+  /tabs - List open chat tabs
+  /workspace - List workspaces/folders; /workspace add <path> adds a folder;
+               /workspace create <name> creates a workspace
+  /exec - Run a controlled, configured OS command
   /os-command - Alias for /exec
   /exit    - Exit Shai
 

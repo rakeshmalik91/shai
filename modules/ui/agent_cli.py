@@ -12,6 +12,7 @@ import logging
 import os
 import pathlib
 import shlex
+import subprocess
 import sys
 
 from modules.terminal_style import colorize
@@ -36,15 +37,28 @@ from modules.provider_selection import (
 from modules.logging_config import init_default_logging, get_logger
 from modules.reasoning_handlers import display_reasoning_summary
 from modules.conversation_history import ConversationHistory, input_with_history
+from modules.workspaces import WorkspaceStore
 from modules.agent_safeguards import compact_conversation_history
 from modules.context_meter import (
     estimate_messages_tokens, get_context_window, format_context_status,
-    log_and_display_usage
+    history_char_budget, log_and_display_usage, resolve_context_limit
 )
 from modules.ui.spinner import Spinner
 from modules.ui.chat_runtime import response_text
 
 LOGGER = get_logger("shai.cli")
+
+
+def clear_terminal() -> None:
+    """Clear the terminal without invoking a shell via os system calls."""
+    if not getattr(sys.stdout, "isatty", lambda: False)():
+        return
+    command = ["cls"] if os.name == "nt" else ["clear"]
+    try:
+        subprocess.run(command, check=False)
+    except OSError:
+        sys.stdout.write("\033[2J\033[H")
+        sys.stdout.flush()
 
 
 def display_os_command_result(result):
@@ -109,7 +123,7 @@ def main() -> int:
     history_store.save(history, provider=engine.PROVIDER, model=engine.MODEL)
 
     # Clear terminal at startup
-    os.system("cls" if os.name == "nt" else "clear")
+    clear_terminal()
 
     print("\n" + colorize("Shai - Coding Agent", "heading"))
     print("Project:", engine.ROOT)
@@ -187,8 +201,38 @@ def main() -> int:
                 LOGGER.info("Conversation history reset")
                 history = [{"role": "system", "content": engine.SYSTEM_PROMPT}]
                 history_store.clear()
-                os.system("cls" if os.name == "nt" else "clear")
+                clear_terminal()
                 print("Conversation history cleared.")
+                continue
+
+            if user_text == "/workspace" or user_text.startswith("/workspace "):
+                # Workspaces live in <user-home>/.shai/workspaces.json and are
+                # shared with the GUI's tabbed chats.
+                store = WorkspaceStore()
+                parts = user_text.split(None, 2)
+                if len(parts) == 1 or parts[1] == "list":
+                    active_ws = store.active_workspace()
+                    print("Workspaces (stored in ~/.shai/workspaces.json):")
+                    for ws in store.list_workspaces():
+                        marker = "*" if active_ws is not None and ws.id == active_ws.id else " "
+                        print(" {} {}".format(marker, ws.name))
+                        for folder in ws.folders:
+                            print("     - {}".format(folder))
+                    if not store.list_workspaces():
+                        print("  (none yet; use /workspace create <name>)")
+                elif parts[1] == "add" and len(parts) == 3:
+                    target = pathlib.Path(parts[2].strip()).expanduser()
+                    if not target.is_dir():
+                        print("[Shai] Error: '{}' is not a directory.".format(parts[2]))
+                    else:
+                        ws = store.ensure_default_workspace([str(engine.ROOT)])
+                        store.add_folder(ws.id, target)
+                        print("[Shai] Added {} to workspace '{}'.".format(target.resolve(), ws.name))
+                elif parts[1] == "create" and len(parts) == 3:
+                    ws = store.create_workspace(parts[2].strip())
+                    print("[Shai] Created workspace '{}'.".format(ws.name))
+                else:
+                    print("[Shai] Usage: /workspace | /workspace list | /workspace add <path> | /workspace create <name>")
                 continue
 
             if user_text.startswith("/project "):
@@ -204,8 +248,12 @@ def main() -> int:
                 except Exception as error:
                     print("[Shai] Error: Invalid path '{}': {}".format(new_path, error))
                     continue
-                engine.ROOT = new_root
-                configure_tools_root(engine.ROOT)
+                engine.set_project_root(new_root)
+                try:
+                    ws = WorkspaceStore().ensure_default_workspace([str(new_root)])
+                    WorkspaceStore().add_folder(ws.id, new_root)
+                except Exception:
+                    pass
                 history_store = ConversationHistory(engine.ROOT, "agent", engine.SYSTEM_PROMPT)
                 history = history_store.load()
                 history_store.save(history, provider=engine.PROVIDER, model=engine.MODEL)
@@ -297,7 +345,7 @@ def main() -> int:
                             return default if isinstance(val, bool) or not isinstance(val, int) or val < 1 else val
                         history = compact_conversation_history(
                             history,
-                            max_chars=history_limit("max_history_chars", 90000),
+                            max_chars=history_char_budget(resolve_context_limit(engine.PROVIDER, engine.MODEL, engine.load_config()), history_limit("max_history_chars", 90000)),
                             max_tool_result_chars=history_limit("max_tool_result_chars", 8000),
                             keep_recent_turns=history_limit("keep_recent_turns", 4),
                             max_recent_tool_cycles=history_limit("max_recent_tool_cycles", 6)
@@ -340,7 +388,7 @@ def main() -> int:
                             return default if isinstance(val, bool) or not isinstance(val, int) or val < 1 else val
                         history = compact_conversation_history(
                             history,
-                            max_chars=history_limit("max_history_chars", 90000),
+                            max_chars=history_char_budget(resolve_context_limit(engine.PROVIDER, engine.MODEL, engine.load_config()), history_limit("max_history_chars", 90000)),
                             max_tool_result_chars=history_limit("max_tool_result_chars", 8000),
                             keep_recent_turns=history_limit("keep_recent_turns", 4),
                             max_recent_tool_cycles=history_limit("max_recent_tool_cycles", 6)

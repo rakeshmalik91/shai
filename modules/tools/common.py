@@ -4,7 +4,7 @@ import json
 import pathlib
 
 ROOT = pathlib.Path.cwd().resolve()
-MAX_FILE_SIZE = 200_000
+MAX_FILE_SIZE = 1_000_000
 GENERIC_CONFIG_FILE = pathlib.Path(__file__).resolve().parents[2] / "assets" / "project_access_config.json"
 PROJECT_GRANTS_FILE = None
 DEFAULT_ACCESS_POLICY = {
@@ -23,6 +23,17 @@ def configure_root(path):
     ROOT = pathlib.Path(path).expanduser().resolve()
     PROJECT_GRANTS_FILE = ROOT / ".shai" / "project_access.json"
     return ROOT
+
+
+def _resolved_root():
+    """Project root in resolved (long) form for path comparisons.
+
+    On Windows the same folder can be spelled with an 8.3 short name
+    (``C:\\Users\\RUNNER~1\\...``, as in CI ``%TEMP%``) or the long name
+    (``runneradmin``); comparing a resolved target against an
+    unresolved short-form ROOT fails ``relative_to`` spuriously.
+    """
+    return pathlib.Path(ROOT).expanduser().resolve()
 
 
 def configure_access_config(path):
@@ -206,7 +217,7 @@ def _request_interactive_access(path, permission):
 
 def _relative_path(target, root):
     try:
-        return target.relative_to(root).as_posix() or "."
+        return target.relative_to(pathlib.Path(root).expanduser().resolve()).as_posix() or "."
     except ValueError:
         raise ProjectAccessDenied("Path resolves outside the configured project root.")
 
@@ -296,9 +307,10 @@ def safe_path(path):
     candidate = pathlib.Path(path)
     if candidate.is_absolute() or ".." in candidate.parts:
         raise ValueError("Path must be project-relative and cannot contain '..'.")
-    target = (ROOT / candidate).resolve()
+    root = _resolved_root()
+    target = (root / candidate).resolve()
     try:
-        target.relative_to(ROOT)
+        target.relative_to(root)
     except ValueError:
         raise ValueError("Path escapes project root.")
     return target

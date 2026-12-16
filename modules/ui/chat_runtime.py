@@ -20,11 +20,19 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from modules.empty_response_retry import request_with_empty_response_retries
+from modules.project_paths import set_active_project_root, resolve_startup_project_root
+from modules.project_state import ensure_project_state
 from modules.terminal_style import colorize
 from modules.commands.shai_command import resolve_shai_command
 from modules.commands.registry import normalize_command
 from modules.ui.spinner import Spinner
-from modules.model_routing import resolve_model as resolve_routed_model
+from modules.model_routing import (
+    resolve_model as resolve_routed_model,
+    resolve_model_candidates,
+    request_with_model_fallback,
+    is_model_unavailable_error,
+)
 from modules.provider_selection import (
     PROVIDERS, initialize_provider, get_provider_config,
     provider_api_key, build_provider_url, build_provider_headers,
@@ -32,11 +40,14 @@ from modules.provider_selection import (
 )
 from modules.logging_config import init_default_logging, get_logger, log_api_payload
 from modules.reasoning_handlers import display_reasoning_summary
-from modules.conversation_history import ConversationHistory, input_with_history
+from modules.conversation_history import (
+    ConversationHistory, input_with_history, input_without_history
+)
 from modules.agent_safeguards import compact_conversation_history
 from modules.context_meter import (
     estimate_messages_tokens, get_context_window, format_context_status,
-    log_and_display_usage
+    history_char_budget, log_and_display_usage, resolve_context_limit,
+    ollama_native_base_url
 )
 from modules.tools import (
     configure_root as configure_tools_root, safe_path, list_files, read_file,
@@ -46,16 +57,17 @@ from modules.tools import (
 )
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parents[2]
-ROOT = pathlib.Path(
-    sys.argv[1] if len(sys.argv) > 1 else "."
-).expanduser().resolve()
+ROOT = resolve_startup_project_root()
+set_active_project_root(ROOT)
 configure_tools_root(ROOT)
+ensure_project_state(ROOT)
 CONFIG_FILE = SCRIPT_DIR / "assets" / "shai_config.json"
 DEFAULT_API_TIMEOUT_SECONDS = 300
 
 # Define the logger before loading configuration: API_TIMEOUT_SECONDS is
 # initialized at import time and load_config() may need to report bad JSON.
 LOGGER = get_logger("shai.chat")
+_INACTIVE_MODEL_ROUTE = False
 
 
 def _merge_config_section(base, extra):
@@ -76,16 +88,28 @@ def load_config():
             return {}
         for filename in (
             "provider_config.json", "command_config.json",
-            "context_window_config.json", "cli_config.json",
-            "logging_config.json",
+            "cli_config.json", "logging_config.json",
         ):
             try:
                 with (CONFIG_FILE.parent / filename).open("r", encoding="utf-8") as extra:
                     section = json.load(extra)
                 if isinstance(section, dict):
                     _merge_config_section(value, section)
-            except (OSError, ValueError, TypeError):
+            except (FileNotFoundError, OSError, ValueError, TypeError):
                 pass
+        from modules.project_state import migrate_legacy_model_selection
+        from modules.model_routing import load_default_model
+        migrate_legacy_model_selection(ROOT, CONFIG_FILE)
+        selection = load_default_model(ROOT)
+        value.update(selection)
+        state_dir = ROOT / ".shai"
+        try:
+            model_data = json.loads((state_dir / "model_config.json").read_text(encoding="utf-8"))
+            if isinstance(model_data, dict):
+                value.setdefault("model_config", {})
+                _merge_config_section(value["model_config"], model_data)
+        except (OSError, ValueError, TypeError):
+            pass
         return value
     except (OSError, ValueError, TypeError):
         LOGGER.exception("Could not load Shai configuration; using defaults")
@@ -99,7 +123,9 @@ def load_api_timeout_seconds():
         return DEFAULT_API_TIMEOUT_SECONDS
     return value
 
+
 API_TIMEOUT_SECONDS = load_api_timeout_seconds()
+
 MAX_FILE_SIZE = 200_000
 
 
@@ -157,15 +183,10 @@ def request_json(url, key, provider, body=None):
     payload_bytes = len(data) if data is not None else 0
     if body is not None:
         log_api_payload(LOGGER, "API REQUEST", body)
-    LOGGER.debug("HTTP request start provider=%s method=%s payload_bytes=%d timeout=%ss",
-                 provider, request.get_method(), payload_bytes, API_TIMEOUT_SECONDS)
     started = time.monotonic()
     try:
         with urllib.request.urlopen(request, timeout=provider_timeout(provider, API_TIMEOUT_SECONDS)) as response:
             raw = response.read().decode("utf-8")
-            LOGGER.debug("HTTP response received provider=%s status=%s bytes=%d elapsed=%.3fs",
-                         provider, getattr(response, "status", "unknown"),
-                         len(raw), time.monotonic() - started)
             parsed_response = json.loads(raw)
             log_api_payload(LOGGER, "API RESPONSE", parsed_response)
             return parsed_response
@@ -176,8 +197,11 @@ def request_json(url, key, provider, body=None):
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", errors="replace")
         log_api_payload(LOGGER, "API ERROR RESPONSE", detail)
-        LOGGER.warning("HTTP API error provider=%s status=%s body=%s",
-                       provider, error.code, detail[:1000])
+        if _INACTIVE_MODEL_ROUTE and is_model_unavailable_error(detail):
+            pass
+        else:
+            LOGGER.warning("HTTP API error provider=%s status=%s body=%s",
+                           provider, error.code, detail[:1000])
         raise RuntimeError(
             "API error {}: {}".format(error.code, detail[:2000])
         )
@@ -210,7 +234,7 @@ def choose_model(models, preferred=None):
         prompt = "\nChoose model number: "
 
     while True:
-        choice = input(prompt).strip()
+        choice = input_without_history(prompt).strip()
         if not choice and default_number is not None:
             return models[default_number - 1]
         try:
@@ -222,47 +246,184 @@ def choose_model(models, preferred=None):
         print("Invalid selection. Enter a number from the list.")
 
 
+def _ollama_native_to_openai(parsed):
+    """Normalize a native /api/chat response to the choices shape."""
+    native_message = parsed.get("message") or {}
+    tool_calls = []
+    for call in native_message.get("tool_calls") or []:
+        fn = call.get("function") or {}
+        arguments = fn.get("arguments")
+        if not isinstance(arguments, str):
+            arguments = json.dumps(arguments or {})
+        tool_calls.append({
+            "id": call.get("id") or "",
+            "type": "function",
+            "function": {"name": fn.get("name", ""), "arguments": arguments},
+        })
+    message = {"role": "assistant", "content": native_message.get("content") or ""}
+    if tool_calls:
+        message["tool_calls"] = tool_calls
+    prompt_tokens = parsed.get("prompt_eval_count") or 0
+    completion_tokens = parsed.get("eval_count") or 0
+    return {
+        "choices": [{
+            "message": message,
+            "finish_reason": "tool_calls" if tool_calls else "stop",
+        }],
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+        },
+    }
+
+
+def _sanitize_ollama_history(history):
+    """Return history formatted for Ollama's native ``/api/chat`` endpoint.
+
+    Ollama's native ``/api/chat`` expects ``content`` to be a string and
+    ``tool_calls[].function.arguments`` to be a JSON object (``dict``), NOT a
+    JSON-encoded string. Sending a string for ``arguments`` causes Ollama to
+    fail with ``"Value looks like object, but can't find closing '}' symbol"``.
+    The caller's in-memory history is not mutated.
+    """
+    sanitized = []
+    for item in history:
+        if not isinstance(item, dict):
+            continue
+        message = dict(item)
+
+        # Coerce content to string
+        content = message.get("content", "")
+        if isinstance(content, list):
+            parts = []
+            for block in content:
+                if isinstance(block, str):
+                    parts.append(block)
+                elif isinstance(block, dict) and block.get("type") == "text":
+                    text = block.get("text", "")
+                    if text:
+                        parts.append(text)
+            content = "\n".join(parts)
+        elif content is None:
+            content = ""
+        elif not isinstance(content, str):
+            content = str(content)
+        message["content"] = content
+
+        # Coerce tool_calls arguments to dict (object) and id/type to strings
+        tool_calls = message.get("tool_calls")
+        if tool_calls == []:
+            message.pop("tool_calls", None)
+        elif isinstance(tool_calls, list):
+            clean_calls = []
+            for call in tool_calls:
+                if not isinstance(call, dict):
+                    continue
+                clean_call = dict(call)
+                fn = clean_call.get("function")
+                if isinstance(fn, dict):
+                    fn = dict(fn)
+                    args = fn.get("arguments")
+                    if isinstance(args, dict):
+                        fn["arguments"] = dict(args)
+                    elif isinstance(args, str):
+                        try:
+                            parsed_args = json.loads(args) if args.strip() else {}
+                            fn["arguments"] = parsed_args if isinstance(parsed_args, dict) else {}
+                        except (ValueError, TypeError):
+                            fn["arguments"] = {}
+                    else:
+                        fn["arguments"] = {}
+                    clean_call["function"] = fn
+                call_id = clean_call.get("id")
+                if call_id is not None and not isinstance(call_id, str):
+                    clean_call["id"] = str(call_id)
+                call_type = clean_call.get("type")
+                if call_type is not None and not isinstance(call_type, str):
+                    clean_call["type"] = str(call_type)
+                clean_calls.append(clean_call)
+            message["tool_calls"] = clean_calls
+
+        # Coerce tool_call_id to string (tool result messages)
+        tool_call_id = message.get("tool_call_id")
+        if tool_call_id is not None and not isinstance(tool_call_id, str):
+            message["tool_call_id"] = str(tool_call_id)
+
+        sanitized.append(message)
+    return sanitized
+
+
 def api_request(history, provider, model, task_role="chat"):
-    route = resolve_routed_model(task_role, ROOT, provider, model)
-    provider, model = route["provider"], route["model"]
-    LOGGER.info("Chat model role=%s provider=%s model=%s routed=%s reason=%s",
-                task_role, provider, model, route["routed"], route["reason"])
-    LOGGER.debug("Chat API request provider=%s model=%s history_messages=%d",
-                 provider, model, len(history))
-    key = provider_api_key(provider)
+    global _INACTIVE_MODEL_ROUTE
+    previous_inactive_route = _INACTIVE_MODEL_ROUTE
+    routes = resolve_model_candidates(task_role, ROOT, provider, model)
 
-    # Determine if provider supports tools
-    supports_tools = get_provider_config(provider)["format"] in ("openai", "anthropic")
+    def request_for_route(route):
+        global _INACTIVE_MODEL_ROUTE
+        _INACTIVE_MODEL_ROUTE = bool(route["routed"])
+        selected_provider, selected_model = route["provider"], route["model"]
+        LOGGER.info("Chat model role=%s provider=%s model=%s routed=%s reason=%s",
+                    task_role, selected_provider, selected_model,
+                    route["routed"], route["reason"])
+        key = provider_api_key(selected_provider)
+        supports_tools = get_provider_config(selected_provider)["format"] in ("openai", "anthropic")
 
-    if get_provider_config(provider)["format"] == "anthropic":
-        messages = [
-            item for item in history
-            if item.get("role") != "system"
-        ]
-        body = {
-            "model": model,
-            "max_tokens": 8192,
-            "system": SYSTEM_PROMPT,
-            "messages": messages,
-        }
-        if supports_tools:
-            body["tools"] = FUNCTIONS_READ_ONLY
-    else:
-        body = {
-            "model": model,
-            "messages": history,
-        }
-        if provider == "openai":
-            body["max_completion_tokens"] = 8192
+        if get_provider_config(selected_provider)["format"] == "anthropic":
+            messages = [item for item in history if item.get("role") != "system"]
+            body = {
+                "model": selected_model,
+                "max_tokens": 8192,
+                "system": SYSTEM_PROMPT,
+                "messages": messages,
+            }
+            if supports_tools:
+                body["tools"] = FUNCTIONS_READ_ONLY
+        elif selected_provider == "ollama":
+            # Native endpoint: the OpenAI-compatible endpoint ignores
+            # num_ctx, so local models stay stuck at Ollama's 4096-token
+            # default and long prompts fail with HTTP 400.
+            base_url = get_provider_config(selected_provider).get("base_url")
+            num_ctx = int(resolve_context_limit(
+                selected_provider, selected_model, load_config(),
+                ollama_native_base_url(base_url),
+            ))
+            body = {
+                "model": selected_model,
+                "messages": _sanitize_ollama_history(history),
+                "stream": False,
+                "options": {
+                    "temperature": 0.2,
+                    "num_ctx": num_ctx,
+                    "num_predict": min(8192, num_ctx),
+                },
+            }
+            if supports_tools:
+                body["tools"] = FUNCTIONS_READ_ONLY
+            parsed = request_json(
+                ollama_native_base_url(base_url) + "/api/chat", key,
+                selected_provider, body,
+            )
+            return _ollama_native_to_openai(parsed)
         else:
-            body["temperature"] = 0.2
-            body["max_tokens"] = 8192
-        if supports_tools:
-            body["tools"] = FUNCTIONS_READ_ONLY
+            body = {"model": selected_model, "messages": history}
+            if selected_provider == "openai":
+                body["max_completion_tokens"] = 8192
+            else:
+                body["temperature"] = 0.2
+                body["max_tokens"] = 8192
+            if supports_tools:
+                body["tools"] = FUNCTIONS_READ_ONLY
 
-    return request_json(
-        build_provider_url(provider, "chat"), key, provider, body
-    )
+        return request_json(
+            build_provider_url(selected_provider, "chat"), key,
+            selected_provider, body
+        )
+
+    try:
+        return request_with_model_fallback(routes, request_for_route)
+    finally:
+        _INACTIVE_MODEL_ROUTE = previous_inactive_route
 
 
 def response_text(response, provider):
@@ -327,6 +488,19 @@ def history_for_new_provider(history):
     return cleaned
 
 
+
+def _request_with_empty_response_retries(history, provider, model):
+    retry_settings = load_config().get("retry", {})
+    if not isinstance(retry_settings, dict):
+        retry_settings = {}
+    return request_with_empty_response_retries(
+        lambda request_history: api_request(request_history, provider, model),
+        history,
+        get_provider_config(provider)["format"],
+        retry_settings,
+        LOGGER,
+    )
+
 def main():
     init_default_logging(load_config())
     LOGGER.info("Starting Shai chat api_timeout=%ss", API_TIMEOUT_SECONDS)
@@ -388,7 +562,6 @@ def main():
                 continue
             history = history_for_new_provider(history)
             history_store.save(history, provider=provider, model=model)
-            LOGGER.debug("Provider switch retained history_messages=%d", len(history))
             print("\nSwitched to: {} / {}".format(provider, model))
             continue
         if user_text == "/help":
@@ -427,7 +600,11 @@ def main():
                 continue
             global ROOT
             ROOT = new_root
+            set_active_project_root(ROOT)
             configure_tools_root(ROOT)
+            ensure_project_state(ROOT)
+            from modules.logging_config import reset_default_logging
+            reset_default_logging(load_config())
             history_store = ConversationHistory(ROOT, "chat", SYSTEM_PROMPT)
             history = history_store.load()
             history_store.save(history, provider=provider, model=model)
@@ -444,7 +621,7 @@ def main():
                 return value
             history = compact_conversation_history(
                 history,
-                max_chars=history_limit("max_history_chars", 90000),
+                max_chars=history_char_budget(resolve_context_limit(provider, model, load_config()), history_limit("max_history_chars", 90000)),
                 max_tool_result_chars=history_limit("max_tool_result_chars", 8000),
                 keep_recent_turns=history_limit("keep_recent_turns", 4),
                 max_recent_tool_cycles=history_limit("max_recent_tool_cycles", 6)
@@ -457,26 +634,19 @@ def main():
         context_status = format_context_status(
             estimated_prompt_tokens, context_limit
         )
-        LOGGER.debug(
-            "Chat context estimate provider=%s model=%s estimated_prompt_tokens=%d "
-            "context_limit=%s history_messages=%d",
-            effective_provider, effective_model, estimated_prompt_tokens, context_limit, len(history)
-        )
         print("\n[Shai] {}".format(context_status))
         spinner = Spinner("Shai is thinking | " + context_status)
         spinner.start()
         LOGGER.info("Chat turn started provider=%s model=%s user_chars=%d history_messages=%d",
                     provider, model, len(user_text), len(history))
         try:
-            response = api_request(history, provider, model)
+            response = _request_with_empty_response_retries(history, provider, model)
             log_and_display_usage(
                 LOGGER, response, get_provider_config(provider)["format"],
                 estimated_prompt_tokens, context_limit
             )
             display_reasoning_summary(provider, response)
             answer, tool_calls = response_text(response, provider)
-            LOGGER.debug("Chat response parsed answer_chars=%d tool_calls=%d",
-                         len(answer or ""), len(tool_calls))
         except Exception as error:
             LOGGER.exception("Chat turn failed provider=%s model=%s", provider, model)
             answer = None
@@ -553,15 +723,13 @@ def main():
             spinner = Spinner("Shai is thinking | " + context_status)
             spinner.start()
             try:
-                response = api_request(history, provider, model)
+                response = _request_with_empty_response_retries(history, provider, model)
                 log_and_display_usage(
                     LOGGER, response, get_provider_config(provider)["format"],
                     estimated_prompt_tokens, context_limit
                 )
                 display_reasoning_summary(provider, response)
                 answer, tool_calls = response_text(response, provider)
-                LOGGER.debug("Chat response parsed answer_chars=%d tool_calls=%d",
-                             len(answer or ""), len(tool_calls))
             except Exception as error:
                 LOGGER.exception("Chat turn failed provider=%s model=%s", provider, model)
                 answer = None
