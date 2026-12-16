@@ -1,8 +1,8 @@
 {
   "version": 1,
   "default": {
-    "provider": "kilo-free",
-    "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+    "provider": "ollama",
+    "model": "qwen3.5:4b"
   },
   "models": {
     "orchestrator": [],

@@ -29,6 +29,8 @@ from modules.context_meter import (  # noqa: E402
     resolve_context_limit,
 )
 
+from modules.ui.chat_runtime import _sanitize_ollama_history  # noqa: E402
+
 
 class ResolveContextLimitTests(unittest.TestCase):
     def setUp(self):
@@ -214,6 +216,135 @@ class NativeOllamaRequestTests(unittest.TestCase):
         self.assertEqual(json.loads(arguments), {"path": "a.py"})
         self.assertEqual(result["usage"]["prompt_tokens"], 123)
         self.assertEqual(result["usage"]["total_tokens"], 130)
+
+
+class SanitizeOllamaHistoryTests(unittest.TestCase):
+    def test_content_list_is_joined_to_text(self):
+        history = [
+            {"role": "assistant", "content": [
+                {"type": "thinking", "text": "hidden reasoning"},
+                {"type": "text", "text": "visible answer"},
+            ]},
+        ]
+        sanitized = _sanitize_ollama_history(history)
+        self.assertEqual(sanitized[0]["content"], "visible answer")
+
+    def test_content_none_becomes_empty_string(self):
+        history = [
+            {"role": "assistant", "content": None},
+        ]
+        sanitized = _sanitize_ollama_history(history)
+        self.assertEqual(sanitized[0]["content"], "")
+
+    def test_content_dict_becomes_string(self):
+        history = [
+            {"role": "assistant", "content": {"extra": "data"}},
+        ]
+        sanitized = _sanitize_ollama_history(history)
+        self.assertEqual(sanitized[0]["content"], "{'extra': 'data'}")
+
+    def test_tool_call_arguments_dict_preserved_and_string_parsed(self):
+        history = [
+            {
+                "role": "assistant",
+                "content": "thinking",
+                "tool_calls": [
+                    {
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "read_file", "arguments": {"path": "a.py"}},
+                    },
+                    {
+                        "id": "call_2",
+                        "type": "function",
+                        "function": {"name": "read_file", "arguments": '{"path": "b.py"}'},
+                    },
+                ],
+            },
+        ]
+        sanitized = _sanitize_ollama_history(history)
+        call1 = sanitized[0]["tool_calls"][0]
+        call2 = sanitized[0]["tool_calls"][1]
+        self.assertEqual(call1["function"]["arguments"], {"path": "a.py"})
+        self.assertEqual(call2["function"]["arguments"], {"path": "b.py"})
+        self.assertIsInstance(call1["id"], str)
+        self.assertIsInstance(call1["type"], str)
+
+    def test_tool_call_arguments_none_becomes_empty_dict(self):
+        history = [
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {"name": "read_file", "arguments": None},
+                }],
+            },
+        ]
+        sanitized = _sanitize_ollama_history(history)
+        arguments = sanitized[0]["tool_calls"][0]["function"]["arguments"]
+        self.assertEqual(arguments, {})
+
+    def test_engine_sanitize_ollama_history_converts_string_arguments_to_dict(self):
+        from modules.engine import agent_runtime as engine
+
+        history = [
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [{
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {"name": "list_files", "arguments": '{"path": "."}'},
+                }],
+            }
+        ]
+        sanitized = engine.sanitize_ollama_history(history)
+        self.assertEqual(sanitized[0]["content"], "")
+        self.assertEqual(sanitized[0]["tool_calls"][0]["function"]["arguments"], {"path": "."})
+
+    def test_assistant_message_with_tool_calls_is_kept(self):
+        history = [
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {"name": "read_file", "arguments": "{}",},
+                }],
+            },
+        ]
+        sanitized = _sanitize_ollama_history(history)
+        self.assertEqual(len(sanitized), 1)
+        self.assertEqual(sanitized[0]["role"], "assistant")
+        self.assertEqual(sanitized[0]["content"], "")
+
+    def test_tool_result_tool_call_id_becomes_string(self):
+        history = [
+            {"role": "tool", "tool_call_id": 12345, "content": "result"},
+        ]
+        sanitized = _sanitize_ollama_history(history)
+        self.assertEqual(sanitized[0]["tool_call_id"], "12345")
+
+    def test_non_dict_items_are_skipped(self):
+        history = ["not a dict", None, {"role": "user", "content": "hi"}]
+        sanitized = _sanitize_ollama_history(history)
+        self.assertEqual(len(sanitized), 1)
+        self.assertEqual(sanitized[0]["content"], "hi")
+
+    def test_original_history_not_mutated(self):
+        history = [
+            {"role": "assistant", "content": [
+                {"type": "thinking", "text": "hidden"},
+                {"type": "text", "text": "visible"},
+            ]},
+        ]
+        original_content = history[0]["content"]
+        _sanitize_ollama_history(history)
+        self.assertIs(history[0]["content"], original_content)
+        self.assertEqual(len(history[0]["content"]), 2)
 
 
 if __name__ == "__main__":

@@ -278,6 +278,82 @@ def _ollama_native_to_openai(parsed):
     }
 
 
+def _sanitize_ollama_history(history):
+    """Return history formatted for Ollama's native ``/api/chat`` endpoint.
+
+    Ollama's native ``/api/chat`` expects ``content`` to be a string and
+    ``tool_calls[].function.arguments`` to be a JSON object (``dict``), NOT a
+    JSON-encoded string. Sending a string for ``arguments`` causes Ollama to
+    fail with ``"Value looks like object, but can't find closing '}' symbol"``.
+    The caller's in-memory history is not mutated.
+    """
+    sanitized = []
+    for item in history:
+        if not isinstance(item, dict):
+            continue
+        message = dict(item)
+
+        # Coerce content to string
+        content = message.get("content", "")
+        if isinstance(content, list):
+            parts = []
+            for block in content:
+                if isinstance(block, str):
+                    parts.append(block)
+                elif isinstance(block, dict) and block.get("type") == "text":
+                    text = block.get("text", "")
+                    if text:
+                        parts.append(text)
+            content = "\n".join(parts)
+        elif content is None:
+            content = ""
+        elif not isinstance(content, str):
+            content = str(content)
+        message["content"] = content
+
+        # Coerce tool_calls arguments to dict (object) and id/type to strings
+        tool_calls = message.get("tool_calls")
+        if tool_calls == []:
+            message.pop("tool_calls", None)
+        elif isinstance(tool_calls, list):
+            clean_calls = []
+            for call in tool_calls:
+                if not isinstance(call, dict):
+                    continue
+                clean_call = dict(call)
+                fn = clean_call.get("function")
+                if isinstance(fn, dict):
+                    fn = dict(fn)
+                    args = fn.get("arguments")
+                    if isinstance(args, dict):
+                        fn["arguments"] = dict(args)
+                    elif isinstance(args, str):
+                        try:
+                            parsed_args = json.loads(args) if args.strip() else {}
+                            fn["arguments"] = parsed_args if isinstance(parsed_args, dict) else {}
+                        except (ValueError, TypeError):
+                            fn["arguments"] = {}
+                    else:
+                        fn["arguments"] = {}
+                    clean_call["function"] = fn
+                call_id = clean_call.get("id")
+                if call_id is not None and not isinstance(call_id, str):
+                    clean_call["id"] = str(call_id)
+                call_type = clean_call.get("type")
+                if call_type is not None and not isinstance(call_type, str):
+                    clean_call["type"] = str(call_type)
+                clean_calls.append(clean_call)
+            message["tool_calls"] = clean_calls
+
+        # Coerce tool_call_id to string (tool result messages)
+        tool_call_id = message.get("tool_call_id")
+        if tool_call_id is not None and not isinstance(tool_call_id, str):
+            message["tool_call_id"] = str(tool_call_id)
+
+        sanitized.append(message)
+    return sanitized
+
+
 def api_request(history, provider, model, task_role="chat"):
     global _INACTIVE_MODEL_ROUTE
     previous_inactive_route = _INACTIVE_MODEL_ROUTE
@@ -314,7 +390,7 @@ def api_request(history, provider, model, task_role="chat"):
             ))
             body = {
                 "model": selected_model,
-                "messages": history,
+                "messages": _sanitize_ollama_history(history),
                 "stream": False,
                 "options": {
                     "temperature": 0.2,
