@@ -1,5 +1,7 @@
 # ShAI
 
+[![Tests](https://github.com/rakeshmalik91/shai/actions/workflows/tests.yml/badge.svg)](https://github.com/rakeshmalik91/shai/actions/workflows/tests.yml)
+
 ShAI is a lightweight terminal AI assistant with two modes:
 
 - **Agent** works with files in a selected project, inspects Git changes, edits code and runs checks.

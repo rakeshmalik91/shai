@@ -1,6 +1,21 @@
 # Testing
 
-Run all automated checks from the repository root:
+## GitHub Actions CI
+
+`.github/workflows/tests.yml` runs on every push and pull request:
+
+- **Lint job** (Ubuntu, Python 3.12): `python run_lint.py` (Ruff correctness
+  gate from `pyproject.toml`) plus `compileall` including `gui.pyw`/`tray.pyw`.
+- **Test matrix**: Ubuntu, Windows and macOS × Python 3.10, 3.11 and 3.12,
+  running `python -m pytest -q` with `SHAI_NO_SOUND=1` and
+  `SHAI_NO_POPUPS=1`. Linux GUI tests run under `xvfb-run` with Tk installed;
+  if no Tk display is available (e.g. a headless macOS runner), the GUI test
+  modules are skipped rather than failing collection. Multi-platform CLI
+  behavior (scripted REPL input, platform-specific terminal clearing,
+  entrypoint import smoke test) is covered by `test/test_cli_platform.py`
+  on every OS in the matrix.
+
+Run all automated checks locally from the repository root:
 
 ```sh
 sh ./run_all_tests.sh
